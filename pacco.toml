@@ -1,0 +1,9 @@
+[package]
+name = "www-mechanize"
+version = "1.0.0"
+description = "Walk through web sites from a program: get pages, follow links, fill in and submit forms, keep cookies; after Perl's WWW::Mechanize"
+license = "GPL-2.0"
+keywords = ["http", "web", "forms", "scraping", "browser", "testing"]
+owners = ["mjflick"]
+
+[dependencies]

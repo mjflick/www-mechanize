@@ -1,0 +1,237 @@
+== get /echo?a 200 http://SITE/echo?a redirects 0 history 1
+GET /echo?a
+ct=
+ref=-
+cookie=-
+x=-
+auth=-
+
+== get /r/302/echo 200 http://SITE/echo redirects 1 history 2
+GET /echo
+ct=
+ref=http://SITE/echo?a
+cookie=n=1
+x=-
+auth=-
+
+== get /r/301/r/307/echo 200 http://SITE/echo redirects 2 history 3
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+
+== get /pages/forms.html 200 http://SITE/pages/forms.html redirects 0 history 4
+== click 200 http://SITE/echo?q=one+two%26x%3Dy&tok=new&pw=12345&col=g&c1=on&c2=three&s1=Third&s2=&m=2&m=3&ta=t&ro=r&go2=Go+2&w=1 redirects 0 history 5
+GET /echo?q=one+two%26x%3Dy&tok=new&pw=12345&col=g&c1=on&c2=three&s1=Third&s2=&m=2&m=3&ta=t&ro=r&go2=Go+2&w=1
+ct=
+ref=http://SITE/pages/forms.html
+cookie=n=1
+x=-
+auth=-
+
+== back 200 http://SITE/pages/forms.html redirects 0 history 4
+== reload 200 http://SITE/pages/forms.html redirects 0 history 4
+== submit 200 http://SITE/pages/post redirects 0 history 5
+POST /pages/post
+ct=application/x-www-form-urlencoded
+ref=http://SITE/pages/forms.html
+cookie=n=1
+x=-
+auth=-
+a=1&b=2&c=9
+== image 200 http://SITE/echo?q=caf%C3%A9+%3Cx%3E&tok=abc&pw=&col=g&c2=two&s1=2&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&im.x=3&im.y=4&w=1 redirects 0 history 5
+GET /echo?q=caf%C3%A9+%3Cx%3E&tok=abc&pw=&col=g&c2=two&s1=2&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&im.x=3&im.y=4&w=1
+ct=
+ref=http://SITE/pages/forms.html
+cookie=n=1
+x=-
+auth=-
+
+== button 200 http://SITE/echo?q=caf%C3%A9+%3Cx%3E&tok=abc&pw=&col=g&c2=two&s1=2&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&bt=bv&w=1 redirects 0 history 5
+GET /echo?q=caf%C3%A9+%3Cx%3E&tok=abc&pw=&col=g&c2=two&s1=2&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&bt=bv&w=1
+ct=
+ref=http://SITE/pages/forms.html
+cookie=n=1
+x=-
+auth=-
+
+== visible 200 http://SITE/echo?q=vis&tok=abc&pw=p2&col=g&c1=x&c2=two&s1=1&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&w=1 redirects 0 history 5
+GET /echo?q=vis&tok=abc&pw=p2&col=g&c1=x&c2=two&s1=1&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&w=1
+ct=
+ref=http://SITE/pages/forms.html
+cookie=n=1
+x=-
+auth=-
+
+== post 200 http://SITE/echo redirects 0 history 6
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/echo?q=vis&tok=abc&pw=p2&col=g&c1=x&c2=two&s1=1&s2=aa&m=1&m=3&ta=line1%0D%0A%3Cb%3Enot+a+tag%3C%2Fb%3E+%26+line2&ro=r&w=1
+cookie=n=1
+x=-
+auth=-
+a=1&b=2+3
+== post list 200 http://SITE/echo redirects 0 history 7
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/echo
+cookie=n=1
+x=h
+auth=-
+b=1&b=2&c=%26
+== post raw 200 http://SITE/echo redirects 0 history 8
+POST /echo
+ct=text/x
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+raw
+== put 200 http://SITE/echo redirects 0 history 8
+PUT /echo
+ct=application/octet-stream
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+put
+== delete 200 http://SITE/echo redirects 0 history 8
+DELETE /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+
+== head 200 http://SITE/echo redirects 0 history 8
+== post 301 200 http://SITE/echo redirects 1 history 9
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+
+== post 302 200 http://SITE/echo redirects 1 history 10
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+
+== post 303 200 http://SITE/echo redirects 1 history 11
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+
+== post 307 200 http://SITE/echo redirects 1 history 12
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+a=1
+== post 308 200 http://SITE/echo redirects 1 history 13
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=-
+a=1
+== get /echo 200 http://SITE/echo redirects 0 history 14
+GET /echo
+ct=
+ref=-
+cookie=n=1
+x=always
+auth=-
+
+== get /echo 200 http://SITE/echo redirects 0 history 15
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=secret
+
+== get /other 200 http://OTHER/echo redirects 1 history 16
+GET /echo
+ct=
+ref=http://SITE/echo
+cookie=-
+x=-
+auth=-
+
+== get /auth 401 http://SITE/auth redirects 0 history 17
+no== get /auth 200 http://SITE/auth redirects 0 history 18
+in== get /auth 200 http://SITE/auth redirects 0 history 19
+in== the password is for the first server only 401 http://OTHER/evil redirects 0 history 20
+nothing== get /500 500 http://SITE/500 redirects 0 history 21
+== get /loop 599 http://SITE/loop redirects 7 history 22
+== get /scheme 599 file:///etc/passwd redirects 1 history 23
+== get /r/302/pages/base.html 200 http://SITE/pages/base.html redirects 1 history 24
+== link 404 http://SITE/page2.html redirects 0 history 26
+Not Found
+== link by regex 404 http://SITE/pages/f1.html#frag redirects 0 history 26
+== latin 200 http://SITE/echo redirects 0 history 28
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/pages/latin.html
+cookie=n=1
+x=-
+auth=Basic bWU6cDp3
+gr%FC%DFe=%E9t%E9
+== characters the page does not have 200 http://SITE/echo redirects 0 history 28
+POST /echo
+ct=application/x-www-form-urlencoded
+ref=http://SITE/pages/latin.html
+cookie=n=1
+x=-
+auth=Basic bWU6cDp3
+gr%FC%DFe=%80+%26%2320013%3B
+== upload 200 http://SITE/echo redirects 0 history 29
+POST /echo
+ct=multipart BOUND
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=Basic bWU6cDp3
+--BOUND
+Content-Disposition: form-data; name="f"; filename="base.html"
+Content-Type: application/octet-stream
+
+<base href="http://127.0.0.1:PORT/dir/sub/"><title>B</title><a href=x.html>x</a><a href=../y.html>y</a><a href=//h.example/z>z</a><a href=?q>q</a><form><input name=a></form><form action=?z></form>
+
+--BOUND
+Content-Disposition: form-data; name="a%22b"
+
+1
+--BOUND
+Content-Disposition: form-data; name="s"
+
+S
+--BOUND--
+
+== upload of a text 200 http://SITE/echo redirects 0 history 29
+POST /echo
+ct=multipart BOUND
+ref=http://SITE/echo
+cookie=n=1
+x=-
+auth=Basic bWU6cDp3
+--BOUND
+Content-Disposition: form-data; name="f"; filename="n%22%0D%0A.txt"
+X-H: 1
+Content-Type: text/x
+
+abc
+--BOUND--
+

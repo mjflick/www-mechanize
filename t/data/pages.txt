@@ -1,0 +1,78 @@
+200 http://SITE/pages/forms.html http://SITE/pages/forms.html text/html Forms & more
+L a|/page2.html|Page two|undef|http://SITE/page2.html
+L a|f1.html#frag|This page >>|nn|http://SITE/pages/f1.html#frag
+L a|q?a=1&b=2|An image|undef|http://SITE/pages/q?a=1&b=2
+L a|e.html|[IMG]|undef|http://SITE/pages/e.html
+L a|javascript:window.open("x")|js|undef|javascript:window.open(%22x%22)
+L a|win.html|js2|undef|http://SITE/pages/win.html
+L a|oc.html|oc|undef|http://SITE/pages/oc.html
+L area|ar.html|undef|undef|http://SITE/pages/ar.html
+L iframe|if.html|undef|ifn|http://SITE/pages/if.html
+L link|st.css|undef|undef|http://SITE/pages/st.css
+L a||empty|undef|http://SITE/pages/forms.html
+L a|sp.html|sp|undef|http://SITE/pages/sp.html
+L a|gt.html|gt|undef|http://SITE/pages/gt.html
+L a|unclosed.html|unclosed x|undef|http://SITE/pages/unclosed.html
+L a|last.html|last|undef|http://SITE/pages/last.html
+L meta|ref.html|undef|undef|http://SITE/pages/ref.html
+I css|bg.png|undef
+I css|s.png|undef
+I input|i.png|Pic
+I input|z.gif|undef
+I img|x.gif|An image
+I img|y.gif|undef
+F GET http://SITE/echo?old=1 application/x-www-form-urlencoded one
+  text|q|café <x>|0||
+  hidden|tok|abc|0||
+  password|pw||0||
+  radio|col|g|0|r,g|Red,Green,Blue
+  checkbox|c1|undef|0|undef,on|off,one
+  checkbox|c2|two|0|undef,two|off,two
+  checkbox|c2|undef|0|undef,three|off,three
+  option|s1|2|0|1,2,Third|First,Second x,Third
+  option|s2|aa|0|aa,|none,aa,bb
+  option|m|1|0|undef,1|off,A
+  option|m|undef|0|undef,2|off,B
+  option|m|3|0|undef,3|off,C
+  textarea|ta|line1
+<b>not a tag</b> & line2|0||
+  text|dis|1|1||
+  text|ro|r|0||
+  submit|go|Go|0||
+  submit|go2|Go 2|0||
+  image|im|undef|0||
+  submit|bt|bv|0||
+  button|no|undef|0||
+  reset|rs|undef|0||
+  weird|w|1|0||
+  text|undef|noname|0||
+  = q|café <x>|tok|abc|pw||col|g|c2|two|s1|2|s2|aa|m|1|m|3|ta|line1
+<b>not a tag</b> & line2|ro|r|w|1
+F POST http://SITE/pages/post application/x-www-form-urlencoded two
+  text|a|1|0||
+  text|b|2|0||
+  text|c|3|0||
+  submit|undef|undef|0||
+  = a|1|b|2|c|3
+F POST http://SITE/pages/up multipart/form-data two
+  file|file||0||
+  text|t|x y|0||
+  image|undef|undef|0||
+  = t|x y
+200 http://SITE/pages/latin.html http://SITE/pages/latin.html text/html Latin
+L a|café.html|café|undef|http://SITE/pages/caf%C3%A9.html
+F POST http://SITE/echo application/x-www-form-urlencoded undef
+  text|grüße|été|0||
+  submit|s|1|0||
+  = grüße|été
+200 http://SITE/pages/base.html http://SITE/dir/sub/ text/html B
+L a|x.html|x|undef|http://SITE/dir/sub/x.html
+L a|../y.html|y|undef|http://SITE/dir/y.html
+L a|//h.example/z|z|undef|http://h.example/z
+L a|?q|q|undef|http://SITE/dir/sub/?q
+F GET http://SITE/dir/sub/ application/x-www-form-urlencoded undef
+  text|a||0||
+  = a|
+F GET http://SITE/dir/sub/?z application/x-www-form-urlencoded undef
+  = 
+404 http://SITE/pages/none http://SITE/pages/none text/html none

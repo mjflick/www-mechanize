@@ -1,0 +1,171 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Response - the answer of a server
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Response;
+    my $r = WWW::Mechanize::Response->new(200, "OK", { "content-type" => "text/html; charset=UTF-8" }, "<p>caf\x{C3}\x{A9}");
+    say($r->code() . " " . $r->content_type());              # 200 text/html
+    say(length($r->decoded_content()));                      # 7
+
+=head1 DESCRIPTION
+
+What C<get>, C<submit> and the others return.
+
+=over 4
+
+=item code, message
+
+C<200>, C<"OK">. When no answer came at all the code is 599 and the message says why.
+
+=item is_success, is_redirect, is_error
+
+By the code: 2xx, 3xx, 4xx and 5xx.
+
+=item header(NAME), headers
+
+A header that came several times is joined with C<", ">, in list context it is a list. C<headers> gives
+a hash with names in lower case and lists as values. C<headers_as_string> is all of them as lines.
+
+=item content, decoded_content([CHARSET])
+
+The bytes as they came, and as characters. The character set is, in this order, the one given, that of the header, a
+byte order mark, a C<meta> tag, UTF-8 if the text is valid in it, else windows-1252. Only text (C<text/*>, XML)
+is decoded, the rest stays bytes. Known are the character sets of the module Encode;
+text in another one is read as windows-1252.
+
+=item content_type, charset, base, request, redirects
+
+C<"text/html">; the character set or undef; the address that relative links start from; the request that got this
+answer; a list of the redirecting answers before it.
+
+=back
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>
+
+=cut
+
+package WWW::Mechanize::Response;
+
+use Encode;
+use URI;
+use WWW::Mechanize::Page;
+
+func new(scalar $class, int $code, str $message, scalar $headers = undef, scalar $content = "", scalar $request = undef, scalar $redirects = undef) scalar {
+    my hash %h = ();
+    foreach my str $k (keys(%{$headers // {}})) {
+        my scalar $v = $headers->{$k};
+        $h{lc($k)} = ref($v) eq "ARRAY" ? [@{$v}] : ["" . $v];
+    }
+    return bless({ "code" => $code, "message" => $message, "headers" => \%h, "content" => $content // "", "request" => $request, "redirects" => $redirects // [] }, "WWW::Mechanize::Response");
+}
+
+func code(scalar $self) int { return $self->{"code"}; }
+func message(scalar $self) str { return $self->{"message"}; }
+func is_success(scalar $self) int { return $self->{"code"} >= 200 && $self->{"code"} < 300 ? 1 : 0; }
+func is_redirect(scalar $self) int { return $self->{"code"} >= 300 && $self->{"code"} < 400 ? 1 : 0; }
+func is_error(scalar $self) int { return $self->{"code"} >= 400 ? 1 : 0; }
+func headers(scalar $self) scalar { return $self->{"headers"}; }
+func content(scalar $self) scalar { return $self->{"content"}; }
+func request(scalar $self) scalar { return $self->{"request"}; }
+
+func redirects(scalar $self) dynamic {
+    if (core::wantarray()) { return @{$self->{"redirects"}}; }
+    return $self->{"redirects"};
+}
+
+func header(scalar $self, str $name) dynamic {
+    my scalar $v = $self->{"headers"}->{lc($name)};
+    if (core::wantarray()) { return @{$v // []}; }
+    return defined($v) ? join(", ", @{$v}) : undef;
+}
+
+func headers_as_string(scalar $self) str {
+    my str $s = "";
+    foreach my str $k (sort(keys(%{$self->{"headers"}}))) {
+        my str $n = join("-", map { ucfirst($_); } split("-", $k));
+        foreach my str $v (@{$self->{"headers"}->{$k}}) { $s .= $n . ": " . $v . "\n"; }
+    }
+    return $s;
+}
+
+func content_type(scalar $self) str {
+    my scalar $v = $self->{"headers"}->{"content-type"};
+    if (!defined($v)) { return ""; }
+    my str $t = lc("" . $v->[0]);
+    $t =~ s/;.*//s;
+    return trim($t);
+}
+
+func is_html(scalar $self) int { my str $t = $self->content_type(); return $t eq "text/html" || $t eq "application/xhtml+xml" ? 1 : 0; }
+
+func charset(scalar $self) scalar {
+    my scalar $v = $self->{"headers"}->{"content-type"};
+    if (defined($v) && $v->[0] =~ /;\s*charset\s*=\s*["']?([^\s"';]+)/i) { return "" . $1; }
+    my str $c = $self->{"content"};
+    if (core::byte_length($c) >= 2) {
+        my str $b = core::byte_substr($c, 0, 3);
+        if ($b eq core::pack("C*", 239, 187, 191)) { return "UTF-8"; }
+        $b = core::byte_substr($b, 0, 2);
+        if ($b eq core::pack("C*", 254, 255) || $b eq core::pack("C*", 255, 254)) { return "UTF-16"; }
+    }
+    if ($self->is_html()) {
+        my str $head = core::byte_substr($c, 0, 4096);
+        if ($head =~ /<meta[^>]{0,200}\bcharset\s*=\s*["']?([\w.:-]+)/i) {
+            my str $m = "" . $1;
+            return $m =~ /\Autf-?(16|32)/i ? "UTF-8" : $m;
+        }
+    } elsif ($self->content_type() =~ /xml/ && $c =~ /\A\s*<\?xml[^>]{0,200}encoding\s*=\s*["']([\w.:-]+)/) { return "" . $1; }
+    return undef;
+}
+
+func decoded_content(scalar $self, scalar $charset = undef) str {
+    my str $c = $self->{"content"};
+    if (defined($self->{"decoded"}) && !defined($charset)) { return $self->{"decoded"}; }
+    if (!defined($charset) && $self->content_type() !~ /\Atext\/|xml\z/) { return $c; }
+    my scalar $cs = $charset // $self->charset();
+    if (defined($cs) && lc($cs) eq "iso-8859-1") { $cs = "cp1252"; }        # as browsers do
+    my str $r = "";
+    if (!defined($cs)) {
+        try { $r = Encode::decode("UTF-8", $c, Encode::FB_CROAK()); }
+        catch ($e) { $r = Encode::decode("cp1252", $c); }
+    } else { $r = Encode::decode(defined(Encode::find_encoding($cs)) ? $cs : "cp1252", $c); }
+    if (length($r) > 0 && ord($r) == 65279) { $r = substr($r, 1); }
+    if (!defined($charset)) { $self->{"decoded"} = $r; }
+    return $r;
+}
+
+func base(scalar $self) scalar {
+    if (exists($self->{"base"})) { return $self->{"base"}; }
+    my scalar $u = defined($self->{"request"}) ? $self->{"request"}->uri() : undef;
+    if ($self->is_html() && index(lc($self->{"content"}), "<base") >= 0) {
+        foreach my scalar $t (@{WWW::Mechanize::Page::tokens($self->decoded_content())}) {
+            if ($t->[0] eq "S" && $t->[1] eq "base" && exists($t->[2]->{"href"})) {
+                $u = defined($u) ? URI->new_abs(trim($t->[2]->{"href"}), $u)->as_string() : $t->[2]->{"href"};
+                last;
+            }
+        }
+    }
+    $self->{"base"} = $u;
+    return $u;
+}

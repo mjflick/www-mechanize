@@ -1,0 +1,229 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+# t/data/pages.txt and session.txt were compared line by line with what Perl's
+# WWW::Mechanize 2.18 does with the same pages; WWW::Mechanize::Form and
+# WWW::Mechanize list the differences.
+use lib "t/lib";
+use TestSite;
+use File::Temp;
+use HTTP::CookieJar;
+use WWW::Mechanize;
+use Test;
+
+our str $B = "";
+our str $port = "";
+our str $log = "";
+
+func d(scalar $x) str { return defined($x) ? "" . $x : "undef"; }
+func clean(str $s) str { $s =~ s/127.0.0.1:${port}/SITE/g; $s =~ s/localhost:${port}/OTHER/g; return $s; }
+
+func compare_text(str $got, str $file) void {
+    if (defined(core::getenv("UPDATE_EXPECTED"))) { core::spew($file, $got); }
+    my array @a = split("\n", $got);
+    my array @b = split("\n", core::slurp($file));
+    my int $bad = 0;
+    for (my int $i = 0; $i < scalar(@a) || $i < scalar(@b); $i++) {
+        if (($a[$i] // "(none)") ne ($b[$i] // "(none)")) { $bad++; if ($bad <= 5) { Test::diag("line " . ($i + 1) . "\n got      " . ($a[$i] // "(none)") . "\n expected " . ($b[$i] // "(none)")); } }
+    }
+    Test::is($bad, 0, $file);
+}
+
+func describe(scalar $m) str {
+    my str $o = join(" ", $m->status(), $m->uri(), $m->base(), $m->ct(), d($m->title())) . "\n";
+    foreach my $l ($m->links()) { $o .= "L " . join("|", $l->tag(), $l->url(), d($l->text()), d($l->name()), $l->url_abs()) . "\n"; }
+    foreach my $l ($m->images()) { $o .= "I " . join("|", $l->tag(), d($l->url()), d($l->alt())) . "\n"; }
+    foreach my $f ($m->forms()) {
+        $o .= "F " . $f->method() . " " . $f->action() . " " . $f->enctype() . " " . d($f->attr("name")) . "\n";
+        foreach my $i ($f->inputs()) {
+            my array @p = $i->possible_values();
+            my array @n = $i->value_names();
+            $o .= "  " . join("|", $i->type(), d($i->name()), d($i->value()), $i->disabled(), join(",", map { d($_); } @p), join(",", map { d($_); } @n)) . "\n";
+        }
+        my array @p = $f->form();
+        $o .= "  = " . join("|", map { d($_); } @p) . "\n";
+    }
+    return clean($o);
+}
+
+func note(scalar $m, str $w) void {
+    my array @rd = $m->redirects();
+    $log .= clean("== " . $w . " " . $m->status() . " " . $m->uri() . " redirects " . scalar(@rd) . " history " . $m->history_count() . "\n" . ($m->ct() eq "text/plain" ? $m->content(raw => 1) : ""));
+}
+
+func pages() void {
+    my str $o = "";
+    foreach my str $p ("forms.html", "latin.html", "base.html", "none") {
+        my $m = WWW::Mechanize->new(autocheck => 0);
+        $m->get($B . "/pages/" . $p);
+        $o .= describe($m);
+    }
+    compare_text($o, "t/data/pages.txt");
+}
+
+func session() void {
+    my $m = WWW::Mechanize->new(autocheck => 0, quiet => 1);
+    my $g = func (str $u) { $m->get($B . $u); note($m, "get " . $u); };
+    $g->("/echo?a"); $g->("/r/302/echo"); $g->("/r/301/r/307/echo");
+    $g->("/pages/forms.html");
+    $m->field("q", "one two&x=y"); $m->field("pw", "12345"); $m->field("col", "Green"); $m->tick("c1", "on"); $m->untick("c2", "two"); $m->tick("c2", "three");
+    $m->select("s1", "Third"); $m->select("s2", "bb"); $m->select("m", [2, 3]); $m->field("ta", "t"); $m->field("tok", "new");
+    $m->click("go2"); note($m, "click"); $m->back(); note($m, "back"); $m->reload(); note($m, "reload");
+    $m->form_number(2); $m->field("c", 9); $m->submit(); note($m, "submit");
+    $m->back(); $m->form_name("one"); $m->click("im", 3, 4); note($m, "image");
+    $m->back(); $m->click_button(value => "bv"); note($m, "button");
+    $m->back(); $m->select("s1", { n => 1 }); $m->select("m", { n => [1, 3] }); $m->set_visible("vis", ["password", "p2"], ["checkbox", "x"]); $m->submit(); note($m, "visible");
+    $m->post("/echo", { b => "2 3", a => 1 }); note($m, "post"); $m->post("/echo", [b => 1, b => 2, c => "&"], "X-A" => "h"); note($m, "post list");
+    $m->post("/echo", Content => "raw", Content_Type => "text/x"); note($m, "post raw"); $m->put("/echo", Content => "put"); note($m, "put"); $m->delete("/echo"); note($m, "delete"); $m->head("/echo"); note($m, "head");
+    foreach my str $c ("301", "302", "303", "307", "308") { $m->post("/r/" . $c . "/echo", { a => 1 }); note($m, "post " . $c); }
+    $m->add_header("X-A", "always", "Referer", undef); $g->("/echo"); $m->delete_header("X-A", "Referer");
+    $m->add_header("Authorization", "secret"); $g->("/echo"); $g->("/other"); $m->delete_header("Authorization");
+    $g->("/auth"); $m->credentials("me", "p:w"); $g->("/auth"); $g->("/auth"); $m->get("http://localhost:" . $port . "/evil"); note($m, "the password is for the first server only");
+    $g->("/500"); $g->("/loop"); $g->("/scheme"); $g->("/r/302/pages/base.html");
+    $m->get("/pages/forms.html"); $m->follow_link(text => "Page two"); note($m, "link"); $m->back(); $m->follow_link(url_regex => qr/^F1/i); note($m, "link by regex");
+    $m->get("/pages/latin.html"); $m->submit(); note($m, "latin");
+    $m->back(); $m->field("gr\x{FC}\x{DF}e", "\x{20AC} \x{4E2D}"); $m->submit(); note($m, "characters the page does not have");
+    my $file = "t/data/base.html";
+    $m->update_html("<form action=/echo method=post enctype=\"multipart/form-data\"><input type=file name=f><input name=\"a&quot;b\" value=\"1\"><input type=submit name=s value=S></form>");
+    $m->field("f", $file); $m->click(); note($m, "upload"); $m->back();
+    $m->update_html("<form action=/echo method=post enctype=\"multipart/form-data\"><input type=file name=f></form>");
+    $m->field("f", [undef, "n\"\r\n.txt", Content => "abc", "Content-Type" => "text/x", "X-H" => 1]); $m->submit(); note($m, "upload of a text");
+    compare_text($log, "t/data/session.txt");
+}
+
+func finding() void {
+    my $m = WWW::Mechanize->new();
+    $m->get($B . "/pages/forms.html");
+    Test::is($m->find_link(n => 2)->url(), "f1.html#frag", "n");
+    Test::is(join(" ", map { $_->url(); } $m->find_all_links(tag => "a", url_regex => qr/^\w+\.html$/)), "e.html win.html oc.html sp.html gt.html unclosed.html last.html");
+    Test::is($m->find_link(class => "k l", rel_regex => qr/^no/, name => "nn")->attrs()->{"id"}, "self", "several conditions");
+    Test::ok(!defined($m->find_link(text => "nothing")));
+    Test::is($m->find_image(alt_regex => qr/pic/i)->url(), "i.png");
+    my $l = $m->links();
+    Test::is(scalar(@{$l}), 16, "links in scalar context is a list");
+    Test::is(scalar($m->find_all_submits()), 4);
+    Test::is(join(" ", map { $_->name(); } $m->find_all_inputs(type_regex => qr/^(text|check)/, name_regex => qr/^./)), "q c1 c2 c2 ta dis ro");
+    Test::is($m->form_with_fields("file", "t")->action(), $B . "/pages/up");
+    Test::is($m->form_name("two", { n => 1 })->attr("id"), "f2");
+    Test::is($m->form_action(qr/up$/)->method(), "POST");
+    Test::is(scalar(my @x = $m->all_forms_with(method => "post", enctype => undef)), 0);
+    Test::is($m->current_form()->action(), $B . "/pages/up", "the form stays");
+    Test::like($m->text(), "^Red Green Blue one two three First Second x Third none aa bb A B C line1 <b>not a tag</b> & line2 Press N Page two no link This page >>");
+    Test::is(scalar(my @o = $m->select_nodes("select[name=s1] option")), 3, "CSS selectors");
+    Test::like($m->content(base_href => undef), "<head><base href=\"" . $B . "/pages/forms.html\"><title>");
+    Test::is($m->content(format => "text"), $m->text());
+    my @said = ();
+    my $n = WWW::Mechanize->new(onwarn => func (scalar $t) { push(@said, $t); }, onerror => func (scalar $t) { push(@said, "E " . $t); });
+    $n->get($B . "/pages/forms.html");
+    $n->form_name("two");
+    $n->get($B . "/500");
+    Test::is(clean(join("|", @said)), "there are 2 forms with name 'two', the first one is used|E error from GET http://SITE/500: 500 Internal Server Error", "onwarn, onerror");
+    my $c = $m->clone();
+    $m->form_number(3);
+    $c->form_number(3);
+    $c->field("t", "changed");
+    $c->add_header("X-A", "c");
+    Test::is($m->value("t") . scalar(keys(%{$m->{"headers"}})), "x y0", "a clone has forms of its own");
+    my str $dir = File::Temp::tempdir("CLEANUP", 1);
+    $m->get($B . "/pages/latin.html");
+    $m->save_content($dir . "/x");
+    Test::is(core::slurp($dir . "/x"), core::slurp("t/data/latin.html"), "save_content writes the bytes");
+    my $jar = HTTP::CookieJar->new();
+    $jar->add($B . "/", "mine=1");
+    my $k = WWW::Mechanize->new(cookie_jar => $jar, agent => "me", stack_depth => 1);
+    Test::like($k->get($B . "/echo")->content(), "\ncookie=mine=1\n");
+    foreach my int $i (1 .. 3) { $k->get($B . "/echo"); }
+    Test::is($k->history_count() . ($k->back() ? "y" : "n") . ($k->back() ? "y" : "n"), "2yn", "stack_depth");
+}
+
+func newer_attributes() void {
+    my str $h = "<form id=a action=/x method=post><input name=in value=1><button name=b1 formaction=/y formmethod=get>1</button><select name=e></select></form><input name=out value=2 form=a><label for=z>Zed</label><form><input type=checkbox id=z name=z><fieldset><input type=RADIO name=r></fieldset></form>";
+    my @f = WWW::Mechanize::Form->parse($h, "http://h/d/");
+    Test::is($f[0]->make_request()->content(), "in=1&out=2", "form=ID");
+    my $r = $f[0]->click();
+    Test::is($r->method() . " " . $r->uri(), "GET http://h/y?in=1&b1=&out=2", "formaction, formmethod");
+    Test::is(join(",", map { $_ // "undef"; } $f[1]->find_input("z")->value_names()), "off,Zed", "labels");
+    $f[1]->value("r", "on");
+    Test::is($f[1]->click()->uri(), "http://h/d/?r=on");
+    Test::is($f[1]->dump(), "GET http://h/d/\n  z=<UNDEF>                      (checkbox) [*<UNDEF>/off|on/Zed]\n  r=on                           (radio)    [*on]\n");
+    $f[0]->param("in", "7");
+    Test::is(join(",", $f[0]->param()) . $f[0]->param("in"), "in,b1,e,out7");
+    $f[0]->push_input("hidden", { name => "h", value => "v" });
+    $f[0]->strict(1);
+    Test::throws(func () { $f[0]->value("h", "w"); }, "'h' cannot be changed");
+    Test::throws(func () { $f[0]->value("e", "w"); }, "'e' has no value 'w'");
+    Test::throws(func () { $f[0]->value("nn", "w"); }, "no field 'nn'");
+    Test::throws(func () { $f[0]->click("nn"); }, "no button 'nn'");
+}
+
+func trouble() void {
+    my $m = WWW::Mechanize->new();
+    Test::throws(func () { WWW::Mechanize->new(autochek => 1); }, "no option 'autochek'");
+    Test::throws(func () { $m->submit(); }, "no form");
+    Test::throws(func () { $m->get("/x"); }, "only http and https");
+    Test::throws(func () { $m->get("file:///etc/passwd"); }, "only http and https");
+    Test::throws(func () { $m->get("http:///x"); }, "only http and https");
+    Test::throws(func () { $m->get($B . "/none"); }, "error from GET http://127.0.0.1:\\d+/none: 404");
+    Test::is($m->status(), 404);
+    Test::throws(func () { $m->get("http://127.0.0.1:1/"); }, "error from GET .*[Cc]onnect");
+    Test::is($m->status() . $m->success(), "5990");
+    Test::throws(func () { $m->get($B . "/loop"); }, "more than 7 redirects");
+    $m->get($B . "/pages/forms.html");
+    Test::throws(func () { $m->follow_link(text => "nothing"); }, "no such link");
+    Test::throws(func () { $m->find_link(txt => "x"); }, "no condition 'txt'");
+    Test::throws(func () { $m->find_link(text => qr/x/); }, "say 'text_regex'");
+    Test::throws(func () { $m->form_name("three"); }, "no form with name 'three'");
+    Test::throws(func () { $m->form_number(9); }, "no form number 9");
+    Test::throws(func () { $m->field("nn", 1); }, "no field 'nn'");
+    Test::throws(func () { $m->select("s1", { n => 9 }); }, "no line 9");
+    Test::throws(func () { $m->select("q", 1); }, "no select");
+    Test::throws(func () { $m->tick("c1", "nn"); }, "no checkbox 'c1' with the value 'nn'");
+    Test::throws(func () { $m->click_button(name => "nn"); }, "no button with name 'nn'");
+    Test::throws(func () { $m->submit_form(form_name => "two", fields => {}); }, "more than one form with name 'two'");
+    Test::throws(func () { $m->submit_form(form => 1); }, "no option 'form'");
+    Test::throws(func () { $m->submit_form(with_fields => { file => "/no/such/file", t => 1 }); }, "cannot read the file /no/such/file");
+    Test::throws(func () { $m->post("/echo", { a => 1 }, "X\r\nY" => 1); }, "no name of a header");
+    Test::ok($m->submit_form(form_number => 1, fields => { q => 1, c2 => ["three", 2] }, button => "go")->content() =~ /q=1&.*&c2=two&c2=three&.*&go=Go/, "submit_form");
+    my $s = WWW::Mechanize->new(max_size => 1000);
+    Test::throws(func () { $s->get($B . "/pages/forms.html"); }, "exceeds the maximum");
+    # pages that are not what they should be
+    my str $page = core::slurp("t/data/forms.html");
+    core::srand(5);
+    my int $n = length($page);
+    for (my int $i = 0; $i < 150; $i++) {
+        my str $x = $i % 2 ? substr($page, 0, int(math::rand() * $n)) : $page;
+        foreach my int $k (0 .. $i % 5) { my int $p = int(math::rand() * length($x)); $x = substr($x, 0, $p) . substr("<>\"'&=/ \0", int(math::rand() * 9), 1) . substr($x, $p + 1); }
+        $m->update_html($x);
+        $m->links(); $m->images(); $m->text(); $m->title();
+        foreach my $f ($m->forms()) { $f->make_request(); $f->dump(); }
+    }
+    my int $t = core::mono_ms();
+    foreach my str $x ("<", "<a href='", "<!--", "<select><option>", "&", "<form>", "<a>", "\"<a x=\"") { $m->update_html($x x 5000); $m->links(); $m->forms(); $m->text(); }
+    $t = core::mono_ms() - $t;
+    Test::ok($t < 60000, "large nonsense");
+}
+
+func main() int {
+    my $site = TestSite::start();
+    $port = "" . $site->[1];
+    $B = "http://127.0.0.1:" . $port;
+    try { pages(); session(); finding(); newer_attributes(); trouble(); }
+    catch ($e) { Test::fail("stopped by: " . $e); }
+    core::kill($site->[0], 15);
+    core::waitpid($site->[0], 0);
+    return Test::done_testing();
+}

@@ -1,0 +1,61 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Image - a picture in a page
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Image;
+    my $x = WWW::Mechanize::Image->new({ url => "b.html", base => "http://localhost/a/", tag => "img" });
+    say($x->url_abs());                     # http://localhost/a/b.html
+
+=head1 DESCRIPTION
+
+What C<find_image> of WWW::Mechanize returns. Methods: C<url>, C<base>, C<tag>, C<name>, C<height>, C<width>, C<alt>, C<attrs>
+(a hash of all attributes) and C<url_abs>, the whole address. C<tag> is C<"css"> for pictures named in style sheets.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>
+
+=cut
+
+package WWW::Mechanize::Image;
+
+use URI;
+
+func new(scalar $class, scalar $o) scalar {
+    foreach my str $k (keys(%{$o})) { if (index(" url base tag name height width alt attrs ", " " . $k . " ") < 0) { throw "WWW::Mechanize::Image: no field '" . $k . "'"; } }
+    return bless({ "attrs" => {}, %{$o} }, "WWW::Mechanize::Image");
+}
+
+func url(scalar $self) scalar { return $self->{"url"}; }
+func base(scalar $self) scalar { return $self->{"base"}; }
+func tag(scalar $self) scalar { return $self->{"tag"}; }
+func name(scalar $self) scalar { return $self->{"name"}; }
+func height(scalar $self) scalar { return $self->{"height"}; }
+func width(scalar $self) scalar { return $self->{"width"}; }
+func alt(scalar $self) scalar { return $self->{"alt"}; }
+func attrs(scalar $self) scalar { return $self->{"attrs"}; }
+
+func url_abs(scalar $self) scalar {
+    if (!defined($self->{"url"})) { return undef; }
+    my str $u = defined($self->{"base"}) ? URI->new_abs($self->{"url"}, $self->{"base"})->as_string() : "" . $self->{"url"};
+    return $u =~ /\Ahttps?:\/\/[^\/?#]+\z/i ? $u . "/" : $u;
+}

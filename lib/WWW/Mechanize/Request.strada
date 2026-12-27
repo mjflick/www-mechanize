@@ -1,0 +1,68 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Request - a request before it is sent
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Request;
+    my $r = WWW::Mechanize::Request->new("PUT", "http://localhost/x", { "Content-Type" => "text/plain" }, "some text");
+    $r->header("X-Reason", "test");
+    say($r->method() . " " . $r->uri());
+
+=head1 DESCRIPTION
+
+What C<request> of WWW::Mechanize takes and C<click> and C<make_request> of a form return. C<method>, C<uri> and C<content>
+return a value and with an argument set it. C<header(NAME)> reads a header, C<header(NAME, VALUE)> sets it (undef
+removes it), C<headers> returns them all as a hash. The content is bytes.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>
+
+=cut
+
+package WWW::Mechanize::Request;
+
+func new(scalar $class, str $method, str $uri, scalar $headers = undef, scalar $content = undef) scalar {
+    if ($method !~ /\A[A-Za-z]+\z/) { throw "WWW::Mechanize::Request: bad method '" . $method . "'"; }
+    my scalar $self = bless({ "method" => uc($method), "uri" => $uri, "headers" => {}, "content" => $content }, "WWW::Mechanize::Request");
+    foreach my str $k (keys(%{$headers // {}})) { $self->header($k, $headers->{$k}); }
+    return $self;
+}
+
+func method(scalar $self, scalar ...@v) str { if (scalar(@v)) { $self->{"method"} = uc("" . $v[0]); } return $self->{"method"}; }
+func uri(scalar $self, scalar ...@v) str { if (scalar(@v)) { $self->{"uri"} = "" . $v[0]; } return $self->{"uri"}; }
+func content(scalar $self, scalar ...@v) scalar { if (scalar(@v)) { $self->{"content"} = $v[0]; } return $self->{"content"}; }
+
+func header(scalar $self, str $name, scalar ...@v) scalar {
+    my str $k = lc($name);
+    if (scalar(@v)) {
+        if (defined($v[0])) { $self->{"headers"}->{$k} = [$name, $v[0]]; } else { delete $self->{"headers"}->{$k}; }
+    }
+    return exists($self->{"headers"}->{$k}) ? $self->{"headers"}->{$k}->[1] : undef;
+}
+
+func headers(scalar $self) scalar {
+    my hash %h = ();
+    foreach my scalar $p (values(%{$self->{"headers"}})) { $h{$p->[0]} = $p->[1]; }
+    return \%h;
+}
+
+func clone(scalar $self) scalar { return WWW::Mechanize::Request->new($self->{"method"}, $self->{"uri"}, $self->headers(), $self->{"content"}); }

@@ -1,0 +1,20 @@
+<!DOCTYPE html><html><head><title> Forms &amp;
+ more </title><meta charset=utf-8><style>body{background:url('bg.png')} .x{background:url( /a b.gif )}</style></head><body style="background-image: url(&quot;s.png&quot;)">
+<form name=one id=f1 action="/echo?old=1" method=get class=c>
+<input name=q value="caf&eacute; &lt;x&gt;"><input type=hidden name=tok value=abc><input type=password name=pw maxlength=4>
+<label>Red <input type=radio name=col value=r></label><label for=g>Green</label><input type=radio name=col value=g id=g checked> <input type=radio name=col value=b disabled>Blue
+<input type=checkbox name=c1>one <input type=checkbox name=c2 value=two checked>two<input type=checkbox name=c2 value=three>three
+<select name=s1><option value=1>First<option value=2 selected>Second <b>x</b><optgroup label=z><option>Third</optgroup></select>
+<select name=s2><option disabled>none<option>aa<option value="">bb</select>
+<select name=m multiple><option value=1 selected>A<option value=2>B<option value=3 selected>C</select>
+<textarea name=ta>
+line1
+<b>not a tag</b> &amp; line2</textarea><input name=dis value=1 disabled><input name=ro value=r readonly>
+<input type=submit name=go value=Go><input type=submit name=go2 value="Go 2" class=big><input type=image name=im src=i.png alt=Pic><button name=bt value=bv>Press</button><button type=button name=no value=1>N</button><input type=reset name=rs value=1><input type=weird name=w value=1><input value=noname></form>
+<table><tr><form action="post" method=POST id=f2 name=two><td><input name=a value=1></td></tr><tr><td><input name=b value=2></td></tr></table><input name=c value=3><input type=submit></form>
+<div><form action="up" method=post enctype="multipart/form-data" name=two></div><input type=file name=file value=/etc/passwd><input name=t value="x y"><input type=image src=z.gif></form>
+<a href="/page2.html">Page  two</a> <a name=anchor>no link</a> <a href=f1.html#frag id=self class="k l" rel=nofollow name=nn>This <i>page</i> &gt;&gt;</a> <a href="q?a=1&amp;b=2"><img src=x.gif alt="An image"></a><a href=e.html><img src=y.gif></a>
+<a href='javascript:window.open("x")'>js</a><a href="javascript:window.open('win.html','x')">js2</a><a href="#" onclick="window.open('oc.html')">oc</a> <map><area href=ar.html alt=A></map><iframe src=if.html name=ifn></iframe>
+<!-- <a href=comment.html>c</a> --><link rel=stylesheet href=st.css><script>var a = "<a href=script.html>x</a>";</script><a href="">empty</a><a href=" sp.html ">sp</a><a title="a>b" href=gt.html>gt</a><a href=unclosed.html>unclosed <p>x
+<a href=last.html>last</a> <meta http-equiv=Refresh content="5; URL='ref.html'">
+</body></html>

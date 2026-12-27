@@ -1,0 +1,59 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Link - a link in a page
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Link;
+    my $x = WWW::Mechanize::Link->new({ url => "b.html", base => "http://localhost/a/", tag => "a" });
+    say($x->url_abs());                     # http://localhost/a/b.html
+
+=head1 DESCRIPTION
+
+What C<find_link> of WWW::Mechanize returns. Methods: C<url>, C<text>, C<name>, C<tag>, C<base>, C<attrs>
+(a hash of all attributes) and C<url_abs>, the whole address.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>
+
+=cut
+
+package WWW::Mechanize::Link;
+
+use URI;
+
+func new(scalar $class, scalar $o) scalar {
+    foreach my str $k (keys(%{$o})) { if (index(" url text name tag base attrs ", " " . $k . " ") < 0) { throw "WWW::Mechanize::Link: no field '" . $k . "'"; } }
+    return bless({ "attrs" => {}, %{$o} }, "WWW::Mechanize::Link");
+}
+
+func url(scalar $self) scalar { return $self->{"url"}; }
+func text(scalar $self) scalar { return $self->{"text"}; }
+func name(scalar $self) scalar { return $self->{"name"}; }
+func tag(scalar $self) scalar { return $self->{"tag"}; }
+func base(scalar $self) scalar { return $self->{"base"}; }
+func attrs(scalar $self) scalar { return $self->{"attrs"}; }
+
+func url_abs(scalar $self) scalar {
+    if (!defined($self->{"url"})) { return undef; }
+    my str $u = defined($self->{"base"}) ? URI->new_abs($self->{"url"}, $self->{"base"})->as_string() : "" . $self->{"url"};
+    return $u =~ /\Ahttps?:\/\/[^\/?#]+\z/i ? $u . "/" : $u;
+}

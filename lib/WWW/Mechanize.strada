@@ -1,0 +1,1031 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize - walk through web sites from a program
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize;
+
+    func main(int $argc, array @argv) int {
+        if ($argc < 2) { say("give the address of a page"); return 1; }
+        my $mech = WWW::Mechanize->new(timeout => 20);
+        $mech->get($argv[1]);
+        say($mech->title() // "(no title)");
+        foreach my $link ($mech->find_all_links(text_regex => qr/\S/)) {
+            say($link->text() . " -> " . $link->url_abs());
+        }
+        if (scalar($mech->forms()) > 0) { $mech->dump_forms(); }
+        return 0;
+    }
+
+=head1 DESCRIPTION
+
+After Perl's WWW::Mechanize 2.18: a browser without a screen and without JavaScript. It gets pages, follows links, fills in and submits
+forms, keeps cookies and remembers where it was. It works on HTTP::Tiny and HTTP::CookieJar; for C<https> say
+C<use IO::Socket::SSL;> in the program.
+
+=head2 Start
+
+=over 4
+
+=item WWW::Mechanize-E<gt>new(OPTIONS)
+
+C<autocheck> (1): an answer that is an error (4xx, 5xx, none at all) is thrown, and so are links and forms that are
+not there. With 0 look at C<success>.
+C<cookie_jar>: an HTTP::CookieJar to use, undef for none. C<agent>: the name sent.
+C<max_redirect> (7). C<stack_depth> (50): pages kept for C<back>. C<strict_forms> (0): see C<strict> in WWW::Mechanize::Form.
+C<max_size> (64 MB): a longer answer is an error. C<quiet> (0): no warnings.
+C<onwarn>, C<onerror>: functions that get the text of a warning or error; without them a warning goes to
+STDERR and an error is thrown.
+C<timeout>, C<verify_SSL>, C<SSL_options>, C<proxy>, C<http_proxy>, C<https_proxy>, C<no_proxy>: as in HTTP::Tiny.
+
+=back
+
+=head2 Pages
+
+=over 4
+
+=item get(URL, HEADERS...)
+
+Also relative to the page before; a link object will do too. Returns the WWW::Mechanize::Response.
+C<head> and C<delete> work alike.
+
+=item post(URL, FORM, HEADERS...), put(URL, HEADERS...)
+
+FORM is a list or hash of fields. Or C<Content =E<gt> BYTES> among the headers.
+
+=item request(REQUEST)
+
+Sends a WWW::Mechanize::Request.
+
+=item reload, back, clear_history, history_count, history(N)
+
+C<back> shows the page before again without asking the server and returns 1, or 0 when there is none. C<history(0)> is the current
+page, a hash with C<req> and C<res>.
+
+=item success, uri, response, res, status, ct, content_type, base, is_html, title, redirects
+
+About the page there is. C<uri> is its address as text.
+
+=item content(OPTIONS)
+
+The page as text. C<raw =E<gt> 1>: the bytes. C<charset =E<gt> NAME>: read in this character set.
+C<format =E<gt> "text">: without tags. C<base_href =E<gt> URL>: with a C<base> tag, undef for the address of the page.
+
+=item text, select_nodes(CSS), document
+
+The text without tags; elements by a CSS selector, and the whole tree, as in the module HTML.
+
+=item save_content(FILE), update_html(HTML)
+
+Writes the bytes to a file; works on with another text in place of the page.
+
+=back
+
+=head2 Links and pictures
+
+=over 4
+
+=item links, images
+
+All links (C<a>, C<area>, C<frame>, C<iframe>, C<link>, C<meta> refresh) and pictures (also those named in styles) as
+objects of WWW::Mechanize::Link and WWW::Mechanize::Image.
+
+=item find_link(CONDITIONS), find_all_links(CONDITIONS), follow_link(CONDITIONS)
+
+Conditions: C<text>, C<url>, C<url_abs>, C<name>, C<tag>, C<id>, C<class>, C<rel>, each also with C<_regex> and a
+C<qr//>, and C<n =E<gt> 2> for the second one. All must hold. C<find_link> gives undef when there is none.
+
+=item find_image(CONDITIONS), find_all_images(CONDITIONS)
+
+With C<alt>, C<url>, C<url_abs>, C<tag>, C<id>, C<class>.
+
+=back
+
+=head2 Forms
+
+=over 4
+
+=item forms, current_form
+
+WWW::Mechanize::Form objects. The current one is the first until another one is chosen.
+
+=item form_number(N), form_name(NAME), form_id(ID), form_action(REGEX), form_with_fields(NAMES...), form_with(ATTRIBUTE, VALUE, ...)
+
+Choose a form and return it. When several fit the first is taken, with a warning; C<{ n =E<gt> 2 }> as last argument of
+C<form_name>, C<form_id>, C<form_with> and C<form_with_fields> means the second.
+C<all_forms_with_fields>, C<all_forms_with>: lists.
+
+=item field(NAME, VALUE, N), set_fields(NAME, VALUE, ...)
+
+Fields are named as in C<find_input> of the form. A list as VALUE sets several boxes or lines of a C<select>.
+For C<type=file> the value is the path of a file, or C<[PATH, NAME, HEADERS...]>; C<[undef, NAME, Content =E<gt> BYTES]> sends bytes. In C<set_fields>
+C<[VALUE, 2]> is for the second field of that name and C<\3> the fourth value of a list.
+
+=item select(NAME, VALUE), tick(NAME, VALUE), untick(NAME, VALUE), set_visible(VALUES...), value(NAME, N)
+
+A line of a C<select> (C<{ n =E<gt> 2 }>: the second), checkboxes, the fields in their order without the hidden ones, and what is set.
+
+=item submit, click(BUTTON, X, Y), click_button(name | id | value | number | input =E<gt> ..., x, y)
+
+Sends the form. C<submit> does it without any button.
+
+=item submit_form(form_number, form_name, form_id, fields, with_fields, button, x, y, strict_forms)
+
+All in one: C<$mech-E<gt>submit_form(with_fields =E<gt> { user =E<gt> "me", password =E<gt> $p })>.
+
+=item find_all_inputs(CONDITIONS), find_all_submits(CONDITIONS)
+
+Fields of the current form by C<type>, C<name>, C<id>, C<class>, C<value>, also C<_regex>.
+
+=back
+
+=head2 The rest
+
+=over 4
+
+=item add_header(NAME, VALUE, ...), delete_header(NAMES...)
+
+Headers for all requests; undef as value leaves one out that would be sent.
+
+=item credentials(USER, PASSWORD), credentials("HOST:PORT", REALM, USER, PASSWORD), clear_credentials
+
+For servers that ask for them (Basic). The first form is for the first server that asks and no other.
+
+=item agent, agent_alias(NAME), known_agent_aliases, autocheck, quiet, stack_depth, max_redirect, timeout, cookie_jar, clone
+
+=item dump_headers, dump_links, dump_images, dump_forms, dump_text
+
+Print to STDOUT, or to the handle given.
+
+=back
+
+=head1 DIFFERENCES FROM PERL
+
+=over 4
+
+=item *
+
+Not a kind of LWP::UserAgent: what is not named here is not there. C<uri>, C<base> and C<url_abs> are texts.
+
+=item *
+
+Unknown options and conditions, fields that a form does not have, and with C<autocheck> also forms, are errors where Perl warns
+or goes on. Such errors do not change the page.
+
+=item *
+
+No environment variables: give C<proxy>. Only C<http> and C<https>, no C<file:>.
+
+=item *
+
+After a redirect with 301 a POST goes on as GET, as in browsers. Headers C<Authorization> and C<Cookie> set with C<add_header>
+do not go to another server by a redirect. No C<Referer> goes from C<https> to C<http>.
+
+=item *
+
+C<save_content> writes the bytes as they came. C<text> comes from the module HTML and puts blanks a little differently.
+A redirect adds no page to the history. Forms: see WWW::Mechanize::Form.
+
+=back
+
+=head1 LIMITS
+
+No JavaScript, no Digest login, no compressed answers (it asks for plain ones), no HTTP/2. Ask the owner of a site and
+its F<robots.txt> what is welcome; this module does not.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize::Form>, L<WWW::Mechanize::Input>, L<WWW::Mechanize::Link>, L<WWW::Mechanize::Response>, L<HTTP::CookieJar>
+
+=cut
+
+package WWW::Mechanize;
+version "1.0.0";
+
+use Encode;
+use HTTP::Tiny;
+use HTTP::CookieJar;
+use HTML;
+use MIME::Base64;
+use URI;
+use WWW::Mechanize::Page;
+use WWW::Mechanize::Link;
+use WWW::Mechanize::Image;
+use WWW::Mechanize::Form;
+use WWW::Mechanize::Input;
+use WWW::Mechanize::Request;
+use WWW::Mechanize::Response;
+
+const str HTTP_OPTIONS = " timeout max_size verify_SSL SSL_options proxy http_proxy https_proxy no_proxy ";
+const str OWN_OPTIONS = " agent autocheck cookie_jar max_redirect stack_depth strict_forms quiet onwarn onerror ";
+
+private func fail(scalar $self, str $m) void {
+    if (defined($self->{"onerror"})) { my scalar $f = $self->{"onerror"}; $f->($m); return; }
+    throw "WWW::Mechanize: " . $m;
+}
+
+private func note(scalar $self, str $m) void {
+    if ($self->{"quiet"}) { return; }
+    if (defined($self->{"onwarn"})) { my scalar $f = $self->{"onwarn"}; $f->($m); return; }
+    say(STDERR, "WWW::Mechanize: " . $m);
+}
+
+private func missing(scalar $self, str $m) scalar {
+    if ($self->{"autocheck"}) { $self->fail($m); }
+    return undef;
+}
+
+func new(scalar $class, hash %o) scalar {
+    my scalar $self = bless({ "agent" => "WWW-Mechanize/1.0 (Strada)", "autocheck" => 1, "max_redirect" => 7, "stack_depth" => 50, "strict_forms" => 0, "quiet" => 0,
+        "headers" => {}, "stack" => [], "logins" => {}, "known" => {} }, "WWW::Mechanize");
+    my hash %h = ("max_size" => 67108864, "max_redirect" => 0);
+    foreach my str $k (keys(%o)) {
+        if (index(HTTP_OPTIONS, " " . $k . " ") >= 0) { $h{$k} = $o{$k}; }
+        elsif (index(OWN_OPTIONS, " " . $k . " ") >= 0) { $self->{$k} = $o{$k}; }
+        else { throw "WWW::Mechanize: no option '" . $k . "'"; }
+    }
+    foreach my str $k ("max_redirect", "stack_depth") { if (("" . ($self->{$k} // "")) !~ /\A\d{1,9}\z/) { throw "WWW::Mechanize: " . $k . " must be a number"; } }
+    if (!exists($o{"cookie_jar"})) { $self->{"cookie_jar"} = HTTP::CookieJar->new(); }
+    $self->{"http"} = HTTP::Tiny->new(%h);
+    $self->{"http"}->agent("" . $self->{"agent"});
+    $self->reset_page();
+    return $self;
+}
+
+private func reset_page(scalar $self) void {
+    foreach my str $k ("tokens", "links", "images", "forms", "current_form", "title", "text", "document", "html") { $self->{$k} = undef; }
+}
+
+# ---------------------------------------------------------------- settings
+
+private func setting(scalar $self, str $k, scalar $v) scalar { if (scalar(@{$v})) { $self->{$k} = $v->[0]; } return $self->{$k}; }
+func autocheck(scalar $self, scalar ...@v) scalar { return $self->setting("autocheck", \@v); }
+func quiet(scalar $self, scalar ...@v) scalar { return $self->setting("quiet", \@v); }
+func stack_depth(scalar $self, scalar ...@v) scalar { return $self->setting("stack_depth", \@v); }
+func max_redirect(scalar $self, scalar ...@v) scalar { return $self->setting("max_redirect", \@v); }
+func timeout(scalar $self, scalar ...@v) scalar { return $self->{"http"}->timeout(@v); }
+func cookie_jar(scalar $self, scalar ...@v) scalar { if (scalar(@v)) { $self->{"cookie_jar"} = $v[0]; } return $self->{"cookie_jar"}; }
+func agent(scalar $self, scalar ...@v) scalar { if (scalar(@v)) { $self->{"agent"} = $v[0]; $self->{"http"}->agent("" . $v[0]); } return $self->{"agent"}; }
+
+private func aliases() scalar {
+    return {
+        "Windows Chrome" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64) AppleWebKit/537.36 (KHTML, like Gecko) Chrome/140.0.0.0 Safari/537.36",
+        "Windows Firefox" => "Mozilla/5.0 (Windows NT 10.0; Win64; x64; rv:140.0) Gecko/20100101 Firefox/140.0",
+        "Mac Safari" => "Mozilla/5.0 (Macintosh; Intel Mac OS X 10_15_7) AppleWebKit/605.1.15 (KHTML, like Gecko) Version/18.0 Safari/605.1.15",
+        "Linux Firefox" => "Mozilla/5.0 (X11; Linux x86_64; rv:140.0) Gecko/20100101 Firefox/140.0",
+    };
+}
+
+func known_agent_aliases(scalar $self) array { my scalar $a = aliases(); return sort(keys(%{$a})); }
+
+func agent_alias(scalar $self, str $name) scalar {
+    my scalar $a = aliases();
+    if (!exists($a->{$name})) { $self->fail("no agent alias '" . $name . "'"); return $self->agent(); }
+    return $self->agent($a->{$name});
+}
+
+func add_header(scalar $self, scalar ...@p) int {
+    if (scalar(@p) % 2) { throw "WWW::Mechanize: add_header needs names and values"; }
+    for (my int $i = 0; $i < scalar(@p); $i += 2) { $self->{"headers"}->{"" . $p[$i]} = $p[$i + 1]; }
+    return int(scalar(@p) / 2);
+}
+
+func delete_header(scalar $self, scalar ...@n) void { foreach my str $k (@n) { delete $self->{"headers"}->{$k}; } }
+
+func credentials(scalar $self, scalar ...@v) void {
+    if (scalar(@v) == 2) { $self->{"login"} = { "user" => "" . $v[0], "password" => "" . $v[1] }; }
+    elsif (scalar(@v) == 4) { $self->{"logins"}->{lc("" . $v[0]) . " " . $v[1]} = [$v[2], $v[3]]; }
+    else { throw "WWW::Mechanize: credentials needs user and password, or host:port, realm, user and password"; }
+}
+
+func clear_credentials(scalar $self) void { $self->{"login"} = undef; $self->{"logins"} = {}; $self->{"known"} = {}; }
+
+func clone(scalar $self) scalar {
+    my scalar $c = bless({ %{$self} }, "WWW::Mechanize");
+    $c->{"headers"} = { %{$self->{"headers"}} };
+    $c->{"stack"} = [@{$self->{"stack"}}];
+    $c->{"logins"} = { %{$self->{"logins"}} };
+    $c->{"known"} = { %{$self->{"known"}} };
+    if (defined($self->{"login"})) { $c->{"login"} = { %{$self->{"login"}} }; }
+    my scalar $h = $self->{"http"};
+    my hash %o = ("max_redirect" => 0, "agent" => "" . $self->{"agent"});
+    foreach my str $k ("timeout", "max_size", "verify_SSL", "SSL_options", "http_proxy", "https_proxy", "no_proxy") { if (defined($h->{$k})) { $o{$k} = $h->{$k}; } }
+    $c->{"http"} = HTTP::Tiny->new(%o);
+    # its own forms, so that filling in one does not change the other
+    $c->{"forms"} = undef;
+    $c->{"current_form"} = undef;
+    return $c;
+}
+
+# ---------------------------------------------------------------- requests
+
+private func full(scalar $self, scalar $u) str {
+    if (!defined($u)) { throw "WWW::Mechanize: no address given"; }
+    my str $s = blessed($u) ? "" . ($u->isa("URI") ? $u->as_string() : $u->url()) : trim("" . $u);
+    return defined($self->{"base"}) ? URI->new_abs($s, $self->{"base"})->as_string() : $s;
+}
+
+# Header names may be written Content_Type; Content is the body
+private func with_headers(scalar $r, scalar $list) scalar {
+    if (scalar(@{$list}) % 2) { throw "WWW::Mechanize: headers must be names and values"; }
+    for (my int $i = 0; $i < scalar(@{$list}); $i += 2) {
+        my str $k = "" . $list->[$i];
+        if ($k !~ /\A[A-Za-z][\w-]*\z/) { throw "WWW::Mechanize: '" . $k . "' is no name of a header"; }
+        if (lc($k) eq "content") { $r->content($list->[$i + 1]); }
+        else { $k =~ s/_/-/g; $r->header($k, $list->[$i + 1]); }
+    }
+    return $r;
+}
+
+func get(scalar $self, scalar $url, scalar ...@h) scalar { return $self->request(with_headers(WWW::Mechanize::Request->new("GET", $self->full($url)), \@h)); }
+func head(scalar $self, scalar $url, scalar ...@h) scalar { return $self->request(with_headers(WWW::Mechanize::Request->new("HEAD", $self->full($url)), \@h)); }
+func delete(scalar $self, scalar $url, scalar ...@h) scalar { return $self->request(with_headers(WWW::Mechanize::Request->new("DELETE", $self->full($url)), \@h)); }
+func put(scalar $self, scalar $url, scalar ...@h) scalar { return $self->request(with_headers(WWW::Mechanize::Request->new("PUT", $self->full($url)), \@h)); }
+
+func post(scalar $self, scalar $url, scalar ...@h) scalar {
+    my str $u = $self->full($url);
+    my scalar $r = WWW::Mechanize::Request->new("POST", $u);
+    if (scalar(@h) > 0 && ref($h[0]) ne "") {
+        my scalar $f = shift(@h);
+        my array @p = ();
+        if (ref($f) eq "HASH") { foreach my str $k (sort(keys(%{$f}))) { push(@p, $k, $f->{$k}); } }
+        elsif (ref($f) eq "ARRAY") { @p = @{$f}; }
+        else { throw "WWW::Mechanize: the fields for post must be a hash or a list"; }
+        if (scalar(@p) % 2) { throw "WWW::Mechanize: the fields for post must be names and values"; }
+        my scalar $form = WWW::Mechanize::Form->new("POST", $u);
+        for (my int $i = 0; $i < scalar(@h); $i += 2) { if (lc("" . $h[$i]) =~ /\Acontent[-_]type\z/ && defined($h[$i + 1]) && $h[$i + 1] =~ /\A(form-data|multipart\/form-data)\z/) { $form->enctype("multipart/form-data"); splice(@h, $i, 2); last; } }
+        for (my int $i = 0; $i < scalar(@p); $i += 2) {
+            foreach my scalar $v (ref($p[$i + 1]) eq "ARRAY" && !$form->multipart() ? @{$p[$i + 1]} : ($p[$i + 1])) {
+                if (!defined($v)) { next; }
+                my scalar $in = $form->push_input(ref($v) eq "ARRAY" ? "file" : "text", { "name" => $p[$i] });
+                if (ref($v) eq "ARRAY") { set_file($in, $v); } else { $in->value($v); }
+            }
+        }
+        $r = $form->make_request();
+    }
+    return $self->request(with_headers($r, \@h));
+}
+
+private func place_of(str $url) scalar {
+    if ($url !~ /\A(https?):\/\/([^\/?#]*)/i) { return undef; }
+    my str $s = lc("" . $1);
+    my str $h = lc("" . $2);
+    $h =~ s/.*@//s;
+    if ($h !~ /:\d+\z/) { $h =~ s/:\z//; $h .= $s eq "https" ? ":443" : ":80"; }
+    return [$s, $h];
+}
+
+private func plain_url(str $u) str { $u =~ s/#.*//s; $u =~ s/\A(https?:\/\/)[^\/?#]*@/$1/i; return $u; }
+
+private func auth_line(str $user, str $password) str {
+    my str $s = Encode::encode("UTF-8", $user . ":" . $password);
+    return "Basic " . MIME::Base64::encode_base64($s, "");
+}
+
+# Sends a request and follows redirects
+private func fetch(scalar $self, scalar $req) scalar {
+    my str $method = $req->method();
+    my str $url = $req->uri();
+    my scalar $body = $req->content();
+    my hash %own = %{$req->headers()};
+    my hash %extra = %{$self->{"headers"}};
+    my array @seen = ();
+    my scalar $sent = $req;
+    my str $from = defined($self->{"last"}) ? $self->{"last"} : "";
+    my int $tries = 0;
+    while (1) {
+        my scalar $p = place_of($url);
+        if (!defined($p) || $p->[1] =~ /\A:/) { return WWW::Mechanize::Response->new(599, "only http and https addresses with a host can be opened, not '" . $url . "'", {}, "", $sent, \@seen); }
+        my hash %h = ("accept-encoding" => "identity");
+        if ($from ne "" && !($from =~ /\Ahttps:/i && $p->[0] eq "http")) { $h{"referer"} = plain_url($from); }
+        if (defined($self->{"known"}->{$p->[1]})) { $h{"authorization"} = $self->{"known"}->{$p->[1]}; }
+        if (defined($self->{"cookie_jar"})) { my scalar $c = $self->{"cookie_jar"}->cookie_header($url); if (defined($c) && $c ne "") { $h{"cookie"} = $c; } }
+        foreach my str $k (keys(%own)) { $h{lc($k)} = $own{$k}; }
+        foreach my str $k (keys(%extra)) { if (defined($extra{$k})) { $h{lc($k)} = $extra{$k}; } else { delete $h{lc($k)}; } }
+        my hash %o = ("headers" => \%h);
+        if (defined($body)) { $o{"content"} = $body; }
+        my scalar $a = $self->{"http"}->request($method, $url, \%o);
+        my int $code = int($a->{"status"});
+        my str $msg = "" . $a->{"reason"};
+        if ($code == 599) { $msg = trim("" . $a->{"content"}); }
+        my scalar $r = WWW::Mechanize::Response->new($code, $msg, $a->{"headers"}, $code == 599 ? "" : $a->{"content"} // "", $sent, [@seen]);
+        if (defined($self->{"cookie_jar"})) { my array @set = $r->header("set-cookie"); foreach my str $c (@set) { $self->{"cookie_jar"}->add($url, $c); } }
+        if ($code == 401 && $tries == 0 && !exists($h{"authorization"})) {
+            my str $w = join(", ", $r->header("www-authenticate"));
+            if ($w =~ /\bBasic\b/i) {
+                my str $realm = $w =~ /\bBasic\b[^,]*?\brealm\s*=\s*(?:"([^"]*)"|([^\s,]*))/i ? "" . ($1 // $2 // "") : "";
+                my scalar $c = $self->{"logins"}->{$p->[1] . " " . $realm};
+                my scalar $l = $self->{"login"};
+                if (!defined($c) && defined($l) && (!defined($l->{"for"}) || $l->{"for"} eq $p->[1])) { $l->{"for"} = $p->[1]; $c = [$l->{"user"}, $l->{"password"}]; }
+                if (defined($c)) {
+                    $tries = 1;
+                    $own{"authorization"} = auth_line("" . $c->[0], "" . $c->[1]);
+                    next;
+                }
+            }
+        }
+        if ($tries == 1 && $code != 401) { $self->{"known"}->{$p->[1]} = $own{"authorization"}; }
+        my scalar $to = $r->header("location");
+        if (!defined($to) || ($code != 301 && $code != 302 && $code != 303 && $code != 307 && $code != 308)) { return $r; }
+        if (scalar(@seen) >= $self->{"max_redirect"}) {
+            if ($self->{"max_redirect"} == 0) { return $r; }
+            return WWW::Mechanize::Response->new(599, "more than " . $self->{"max_redirect"} . " redirects", {}, "", $sent, \@seen);
+        }
+        push(@seen, $r);
+        my scalar $first = $r->headers()->{"location"}->[0];
+        my str $next = URI->new_abs(trim("" . $first), $url)->as_string();
+        if ($next !~ /#/ && $url =~ /(#.*)\z/s) { $next .= $1; }
+        if ($method ne "HEAD" && ($code == 303 || (($code == 301 || $code == 302) && $method eq "POST"))) {
+            if ($method ne "GET") { $method = "GET"; $body = undef; foreach my str $k (keys(%own)) { if (lc($k) =~ /\Acontent-/) { delete $own{$k}; } } }
+        }
+        my scalar $q = place_of($next);
+        if ($tries == 1) { delete $own{"authorization"}; $tries = 0; }
+        if (!defined($q) || $q->[1] ne $p->[1] || $q->[0] ne $p->[0]) {
+            foreach my str $k (keys(%own)) { if (lc($k) =~ /\A(authorization|cookie)\z/) { delete $own{$k}; } }
+            foreach my str $k (keys(%extra)) { if (lc($k) =~ /\A(authorization|cookie)\z/) { delete $extra{$k}; } }
+        }
+        $url = $next;
+        $sent = WWW::Mechanize::Request->new($method, $url, \%own, $body);
+    }
+    return undef;
+}
+
+func request(scalar $self, scalar $req) scalar {
+    if (!defined($req) || !blessed($req) || !$req->isa("WWW::Mechanize::Request")) { throw "WWW::Mechanize: request needs a WWW::Mechanize::Request"; }
+    my scalar $res = $self->fetch($req);
+    if (($req->method() eq "GET" || $req->method() eq "POST") && defined($self->{"res"}) && $self->{"stack_depth"} > 0) {
+        my scalar $s = $self->{"stack"};
+        push(@{$s}, { "req" => $self->{"req"}, "res" => $self->{"res"} });
+        while (scalar(@{$s}) > $self->{"stack_depth"}) { shift(@{$s}); }
+    }
+    return $self->show($req, $res, 1);
+}
+
+private func show(scalar $self, scalar $req, scalar $res, int $check) scalar {
+    $self->{"req"} = $req;
+    $self->{"res"} = $res;
+    $self->{"base"} = $res->code() == 599 && $res->request()->uri() !~ /\Ahttps?:\/\/[^\/?#]/i ? undef : $res->base();
+    $self->reset_page();
+    if ($res->is_success()) { $self->{"last"} = $res->request()->uri(); }
+    if ($check && ($res->header("content-encoding") // "identity") !~ /\A\s*(identity)?\s*\z/i) { $self->note("the answer is compressed (" . $res->header("content-encoding") . "), its content is left as it is"); }
+    if ($check && $res->is_error() && $self->{"autocheck"}) { $self->fail("error from " . $req->method() . " " . plain_url($res->request()->uri()) . ": " . ($res->code() == 599 ? "" : $res->code() . " ") . $res->message()); }
+    return $res;
+}
+
+func reload(scalar $self) scalar {
+    if (!defined($self->{"req"})) { return undef; }
+    return $self->show($self->{"req"}, $self->fetch($self->{"req"}), 1);
+}
+
+func back(scalar $self) int {
+    if (scalar(@{$self->{"stack"}}) == 0) { return 0; }
+    my scalar $p = pop(@{$self->{"stack"}});
+    $self->show($p->{"req"}, $p->{"res"}, 0);
+    return 1;
+}
+
+func clear_history(scalar $self) int { $self->{"stack"} = []; return 1; }
+func history_count(scalar $self) int { return defined($self->{"res"}) ? 1 + scalar(@{$self->{"stack"}}) : 0; }
+
+func history(scalar $self, int $n) scalar {
+    if (!defined($self->{"res"}) || $n < 0 || $n > scalar(@{$self->{"stack"}})) { return undef; }
+    if ($n == 0) { return { "req" => $self->{"req"}, "res" => $self->{"res"} }; }
+    my scalar $p = $self->{"stack"}->[scalar(@{$self->{"stack"}}) - $n];
+    return { "req" => $p->{"req"}, "res" => $p->{"res"} };
+}
+
+# ---------------------------------------------------------------- the page
+
+func success(scalar $self) int { return defined($self->{"res"}) && $self->{"res"}->is_success() ? 1 : 0; }
+func uri(scalar $self) scalar { return defined($self->{"res"}) ? $self->{"res"}->request()->uri() : undef; }
+func response(scalar $self) scalar { return $self->{"res"}; }
+func res(scalar $self) scalar { return $self->{"res"}; }
+func status(scalar $self) scalar { return defined($self->{"res"}) ? $self->{"res"}->code() : undef; }
+func base(scalar $self) scalar { return $self->{"base"}; }
+
+func content_type(scalar $self) scalar {
+    if (defined($self->{"html"})) { return "text/html"; }
+    return defined($self->{"res"}) ? $self->{"res"}->content_type() : undef;
+}
+
+func ct(scalar $self) scalar { return $self->content_type(); }
+func is_html(scalar $self) int { return defined($self->{"html"}) || (defined($self->{"res"}) && $self->{"res"}->is_html()) ? 1 : 0; }
+
+func redirects(scalar $self) dynamic {
+    my array @r = defined($self->{"res"}) ? @{$self->{"res"}->{"redirects"}} : ();
+    if (core::wantarray()) { return @r; }
+    return \@r;
+}
+
+func update_html(scalar $self, str $html) void { $self->reset_page(); $self->{"html"} = $html; }
+
+private func page_text(scalar $self) str {
+    if (defined($self->{"html"})) { return $self->{"html"}; }
+    return defined($self->{"res"}) ? $self->{"res"}->decoded_content() : "";
+}
+
+func content(scalar $self, hash %o) scalar {
+    if (!defined($self->{"res"}) && !defined($self->{"html"})) { return undef; }
+    foreach my str $k (keys(%o)) { if ($k !~ /\A(raw|charset|format|base_href)\z/) { throw "WWW::Mechanize: content has no option '" . $k . "'"; } }
+    if ($o{"raw"}) { return defined($self->{"res"}) ? $self->{"res"}->content() : ""; }
+    if (defined($o{"charset"})) { return $self->{"res"}->decoded_content($o{"charset"}); }
+    if (defined($o{"format"})) {
+        if ($o{"format"} ne "text") { throw "WWW::Mechanize: content has no format '" . $o{"format"} . "'"; }
+        return $self->text();
+    }
+    my str $c = $self->page_text();
+    if (exists($o{"base_href"}) && $self->is_html()) {
+        my str $b = "<base href=\"" . HTML::escape("" . ($o{"base_href"} // $self->{"base"} // "")) . "\">";
+        if ($c =~ /\A(.*?<head(?:\s[^>]*)?>)(.*)\z/is) { $c = $1 . $b . $2; } else { $c = $b . $c; }
+    }
+    return $c;
+}
+
+private func tokens(scalar $self) scalar {
+    if (!defined($self->{"tokens"})) { $self->{"tokens"} = $self->is_html() ? WWW::Mechanize::Page::tokens($self->page_text()) : []; }
+    return $self->{"tokens"};
+}
+
+func title(scalar $self) scalar {
+    if (!defined($self->{"title"})) {
+        my scalar $t = $self->tokens();
+        for (my int $i = 0; $i < scalar(@{$t}); $i++) {
+            if ($t->[$i]->[0] eq "S" && $t->[$i]->[1] eq "title") { $self->{"title"} = WWW::Mechanize::Page::trimmed(WWW::Mechanize::Page::text_until($t, $i + 1, "title")); last; }
+            if ($t->[$i]->[1] eq "body") { last; }
+        }
+    }
+    return $self->{"title"};
+}
+
+func text(scalar $self) str {
+    if (!defined($self->{"text"})) {
+        my scalar $t = $self->tokens();
+        my str $s = "";
+        my str $skip = "";
+        foreach my scalar $x (@{$t}) {
+            if ($x->[0] eq "T") { if ($skip eq "") { $s .= $x->[1]; } next; }
+            my str $k = $x->[1];
+            if ($k =~ /\A(style|title|noscript|template)\z/) { if ($x->[0] eq "S" && $skip eq "") { $skip = $k; } elsif ($x->[0] eq "E" && $skip eq $k) { $skip = ""; } }
+            if ($k !~ /\A(a|abbr|acronym|b|bdi|bdo|big|cite|code|data|del|dfn|em|font|i|img|ins|kbd|label|mark|q|s|samp|small|span|strike|strong|sub|sup|time|tt|u|var|wbr)\z/) { $s .= " "; }
+        }
+        $self->{"text"} = WWW::Mechanize::Page::trimmed($s);
+    }
+    return $self->{"text"};
+}
+
+func document(scalar $self) scalar {
+    if (!defined($self->{"document"})) { $self->{"document"} = HTML::parse($self->is_html() ? $self->page_text() : ""); }
+    return $self->{"document"};
+}
+
+func select_nodes(scalar $self, str $css) array { return $self->document()->select($css); }
+
+func save_content(scalar $self, str $file) void {
+    if (!defined($self->{"res"}) && !defined($self->{"html"})) { $self->fail("there is no page to save"); return; }
+    my str $c = defined($self->{"html"}) ? Encode::encode("UTF-8", $self->{"html"}) : $self->{"res"}->content();
+    if (!core::spew($file, $c)) { $self->fail("cannot write " . $file . ": " . core::strerror(core::errno())); }
+}
+
+# ---------------------------------------------------------------- links and pictures
+
+private func link_url(str $tag, scalar $a) scalar {
+    if ($tag eq "a" || $tag eq "area" || $tag eq "link") {
+        my scalar $u = $a->{"href"};
+        if ($tag eq "a") {
+            if (defined($a->{"onclick"}) && $a->{"onclick"} =~ /\A\s*window\.open\(\s*'([^']+)'/) { return "" . $1; }
+            if (defined($u) && $u =~ /\A\s*javascript:\s*(?:void\(\s*)?window\.open\(\s*'([^']+)'/) { return "" . $1; }
+        }
+        return defined($u) ? trim($u) : undef;
+    }
+    if ($tag eq "frame" || $tag eq "iframe") { return defined($a->{"src"}) ? trim($a->{"src"}) : undef; }
+    if ($tag eq "meta" && lc("" . ($a->{"http-equiv"} // "")) eq "refresh" && ($a->{"content"} // "") =~ /\A\s*[\d.]+\s*[;,]\s*url\s*=\s*(.+)\z/is) {
+        my str $u = trim("" . $1);
+        if ($u =~ /\A(["'])(.*?)\1/s) { $u = "" . $2; }
+        return $u;
+    }
+    return undef;
+}
+
+func links(scalar $self) dynamic {
+    if (!defined($self->{"links"})) {
+        my array @l = ();
+        my scalar $t = $self->tokens();
+        for (my int $i = 0; $i < scalar(@{$t}); $i++) {
+            my scalar $x = $t->[$i];
+            if ($x->[0] ne "S") { next; }
+            my scalar $u = link_url($x->[1], $x->[2]);
+            if (!defined($u)) { next; }
+            push(@l, WWW::Mechanize::Link->new({ "url" => $u, "text" => $x->[1] eq "a" ? WWW::Mechanize::Page::trimmed(WWW::Mechanize::Page::text_until($t, $i + 1, "a")) : undef,
+                "name" => $x->[2]->{"name"}, "tag" => $x->[1], "base" => $self->{"base"}, "attrs" => $x->[2] }));
+        }
+        $self->{"links"} = \@l;
+    }
+    if (core::wantarray()) { return @{$self->{"links"}}; }
+    return $self->{"links"};
+}
+
+private func css_images(scalar $self, scalar $out, str $css) void {
+    while ($css =~ /url\s*\(\s*(?:"([^"]*)"|'([^']*)'|([^\s"'()]+))\s*\)/gi) {
+        push(@{$out}, WWW::Mechanize::Image->new({ "tag" => "css", "url" => "" . ($1 // $2 // $3), "base" => $self->{"base"} }));
+    }
+}
+
+func images(scalar $self) dynamic {
+    if (!defined($self->{"images"})) {
+        my array @l = ();
+        if (($self->content_type() // "") eq "text/css") { $self->css_images(\@l, $self->page_text()); }
+        my scalar $t = $self->tokens();
+        for (my int $i = 0; $i < scalar(@{$t}); $i++) {
+            my scalar $x = $t->[$i];
+            if ($x->[0] ne "S") { next; }
+            my scalar $a = $x->[2];
+            if ($x->[1] eq "img" || ($x->[1] eq "input" && lc("" . ($a->{"type"} // "")) eq "image")) {
+                push(@l, WWW::Mechanize::Image->new({ "tag" => $x->[1], "url" => $a->{"src"}, "base" => $self->{"base"}, "name" => $a->{"name"}, "height" => $a->{"height"}, "width" => $a->{"width"}, "alt" => $a->{"alt"}, "attrs" => $a }));
+            } elsif ($x->[1] eq "style" && $i + 1 < scalar(@{$t}) && $t->[$i + 1]->[0] eq "T") { $self->css_images(\@l, $t->[$i + 1]->[1]); }
+            if (defined($a->{"style"})) { $self->css_images(\@l, $a->{"style"}); }
+        }
+        $self->{"images"} = \@l;
+    }
+    if (core::wantarray()) { return @{$self->{"images"}}; }
+    return $self->{"images"};
+}
+
+private func check_conditions(scalar $self, scalar $c, str $names) void {
+    foreach my str $k (keys(%{$c})) {
+        my str $n = $k;
+        $n =~ s/_regex\z//;
+        my scalar $v = $c->{$k};
+        if ($k eq "n") {
+            if (!defined($v) || ("" . $v) !~ /\A([1-9]\d*|all)\z/) { throw "WWW::Mechanize: n must be a number from 1, or 'all'"; }
+            next;
+        }
+        if (index($names, " " . $n . " ") < 0) { throw "WWW::Mechanize: no condition '" . $k . "'; there are" . $names . "and these with _regex"; }
+        if (!defined($v)) { throw "WWW::Mechanize: the condition '" . $k . "' has no value"; }
+        if ($n eq $k && ref($v) ne "") { throw "WWW::Mechanize: '" . $k . "' needs a text; for a regex say '" . $k . "_regex'"; }
+        if ($n ne $k && ref($v) ne "" && ref($v) ne "Regexp") { throw "WWW::Mechanize: '" . $k . "' needs a regex"; }
+    }
+}
+
+private func fits(scalar $o, scalar $c, int $image) int {
+    foreach my str $k (keys(%{$c})) {
+        if ($k eq "n") { next; }
+        my str $n = $k;
+        $n =~ s/_regex\z//;
+        my scalar $v = $n eq "url_abs" ? $o->url_abs() : ($n =~ /\A(id|class|rel)\z/ ? ($o->{"attrs"} // {})->{$n} : $o->{$n});
+        if (!defined($v)) { return 0; }
+        if ($n eq $k ? "" . $v ne "" . $c->{$k} : ("" . $v) !~ $c->{$k}) { return 0; }
+    }
+    return 1;
+}
+
+private func find_in(scalar $list, scalar $c, int $image) scalar {
+    my str $n = "" . ($c->{"n"} // 1);
+    my array @r = ();
+    foreach my scalar $o (@{$list}) {
+        if (!fits($o, $c, $image)) { next; }
+        push(@r, $o);
+        if ($n ne "all" && scalar(@r) == $n) { return [$o]; }
+    }
+    return $n eq "all" ? \@r : [];
+}
+
+func find_link(scalar $self, hash %c) dynamic {
+    $self->check_conditions(\%c, " text url url_abs name tag id class rel ");
+    my scalar $l = $self->links();
+    my scalar $r = find_in($l, \%c, 0);
+    if (($c{"n"} // 1) eq "all") { if (core::wantarray()) { return @{$r}; } return $r; }
+    return $r->[0];
+}
+
+func find_all_links(scalar $self, hash %c) dynamic {
+    $c{"n"} = "all";
+    my array @r = $self->find_link(%c);
+    if (core::wantarray()) { return @r; }
+    return \@r;
+}
+
+func find_image(scalar $self, hash %c) dynamic {
+    $self->check_conditions(\%c, " alt url url_abs tag id class ");
+    my scalar $l = $self->images();
+    my scalar $r = find_in($l, \%c, 1);
+    if (($c{"n"} // 1) eq "all") { if (core::wantarray()) { return @{$r}; } return $r; }
+    return $r->[0];
+}
+
+func find_all_images(scalar $self, hash %c) dynamic {
+    $c{"n"} = "all";
+    my array @r = $self->find_image(%c);
+    if (core::wantarray()) { return @r; }
+    return \@r;
+}
+
+func follow_link(scalar $self, hash %c) scalar {
+    if (("" . ($c{"n"} // 1)) eq "all") { throw "WWW::Mechanize: follow_link takes one link, not all"; }
+    my scalar $l = $self->find_link(%c);
+    if (!defined($l)) { return $self->missing("no such link"); }
+    return $self->get($l->url_abs());
+}
+
+# ---------------------------------------------------------------- forms
+
+func forms(scalar $self) dynamic {
+    if (!defined($self->{"forms"})) {
+        my scalar $cs = defined($self->{"html"}) || !defined($self->{"res"}) ? "UTF-8" : $self->{"res"}->charset();
+        if (!defined($cs)) { $cs = $self->{"res"}->content() =~ /[^\x00-\x7F]/ && !utf8::valid($self->{"res"}->content()) ? "cp1252" : "UTF-8"; }
+        my array @f = WWW::Mechanize::Form::from_tokens($self->tokens(), $self->{"base"} // "", $cs);
+        if ($self->{"strict_forms"}) { foreach my scalar $f (@f) { $f->strict(1); } }
+        $self->{"forms"} = \@f;
+    }
+    if (core::wantarray()) { return @{$self->{"forms"}}; }
+    return $self->{"forms"};
+}
+
+func current_form(scalar $self) scalar {
+    if (!defined($self->{"current_form"})) { my scalar $f = $self->forms(); $self->{"current_form"} = $f->[0]; }
+    return $self->{"current_form"};
+}
+
+private func form_now(scalar $self) scalar {
+    my scalar $f = $self->current_form();
+    if (!defined($f)) { throw "WWW::Mechanize: the page has no form"; }
+    return $f;
+}
+
+func form_number(scalar $self, int $n) scalar {
+    my scalar $f = $self->forms();
+    if ($n < 1 || $n > scalar(@{$f})) { return $self->missing("there is no form number " . $n); }
+    $self->{"current_form"} = $f->[$n - 1];
+    return $self->{"current_form"};
+}
+
+private func choose(scalar $self, scalar $found, int $n, str $what) scalar {
+    if (scalar(@{$found}) < ($n || 1)) { return $self->missing("there is no " . ($n > 1 ? "form number " . $n : "form") . " with " . $what); }
+    if (!$n && scalar(@{$found}) > 1) { $self->note("there are " . scalar(@{$found}) . " forms with " . $what . ", the first one is used"); }
+    $self->{"current_form"} = $found->[$n ? $n - 1 : 0];
+    return $self->{"current_form"};
+}
+
+private func number_of(scalar $args) int {
+    my int $k = scalar(@{$args}) - 1;
+    if ($k < 0 || ref($args->[$k]) ne "HASH") { return 0; }
+    my scalar $h = pop(@{$args});
+    foreach my str $x (keys(%{$h})) { if ($x ne "n") { throw "WWW::Mechanize: unknown '" . $x . "', only n is possible here"; } }
+    if (("" . ($h->{"n"} // "")) !~ /\A[1-9]\d*\z/) { throw "WWW::Mechanize: n must be a number from 1"; }
+    return int($h->{"n"});
+}
+
+func all_forms_with(scalar $self, hash %c) array {
+    my scalar $l = $self->forms();
+    my array @r = ();
+    foreach my scalar $f (@{$l}) {
+        my int $ok = 1;
+        foreach my str $k (keys(%c)) {
+            my scalar $v = $k eq "action" && defined($c{$k}) && $c{$k} =~ /\Ahttps?:/i ? $f->action() : $f->attr($k);
+            if (defined($c{$k}) ? !defined($v) || $v ne $c{$k} : defined($v)) { $ok = 0; last; }
+        }
+        if ($ok) { push(@r, $f); }
+    }
+    return @r;
+}
+
+func form_with(scalar $self, scalar ...@a) scalar {
+    my int $n = number_of(\@a);
+    if (scalar(@a) == 0 || scalar(@a) % 2) { throw "WWW::Mechanize: form_with needs names and values of attributes"; }
+    my hash %c = @a;
+    my array @f = $self->all_forms_with(%c);
+    return $self->choose(\@f, $n, join(" and ", map { defined($c{$_}) ? $_ . " '" . $c{$_} . "'" : "no " . $_; } sort(keys(%c))));
+}
+
+func form_name(scalar $self, str $name, scalar ...@a) scalar { return $self->form_with("name", $name, @a); }
+func form_id(scalar $self, str $id, scalar ...@a) scalar { return $self->form_with("id", $id, @a); }
+
+func form_action(scalar $self, scalar $re) scalar {
+    my scalar $l = $self->forms();
+    my array @f = grep { $_->action() =~ $re; } @{$l};
+    return $self->choose(\@f, 0, "an action like " . $re);
+}
+
+func all_forms_with_fields(scalar $self, array @names) array {
+    if (scalar(@names) == 0) { throw "WWW::Mechanize: no names of fields given"; }
+    my scalar $l = $self->forms();
+    my array @r = ();
+    foreach my scalar $f (@{$l}) {
+        my int $ok = 1;
+        foreach my str $n (@names) { if (!defined($f->find_input($n))) { $ok = 0; last; } }
+        if ($ok) { push(@r, $f); }
+    }
+    return @r;
+}
+
+func form_with_fields(scalar $self, scalar ...@a) scalar {
+    my int $n = number_of(\@a);
+    my array @f = $self->all_forms_with_fields(@a);
+    return $self->choose(\@f, $n, "the fields " . join(", ", @a));
+}
+
+private func set_file(scalar $in, scalar $v) void {
+    my array @l = @{$v};
+    $in->file(shift(@l));
+    $in->filename(shift(@l));
+    if (scalar(@l) % 2) { throw "WWW::Mechanize: a file is [PATH, NAME, HEADER, VALUE, ...]"; }
+    my array @h = ();
+    for (my int $i = 0; $i < scalar(@l); $i += 2) { if (lc("" . $l[$i]) eq "content") { $in->content($l[$i + 1]); } else { my str $k = "" . $l[$i]; $k =~ s/_/-/g; push(@h, $k, $l[$i + 1]); } }
+    $in->headers(@h);
+}
+
+func field(scalar $self, str $name, scalar $value, int $number = 1) void {
+    my scalar $f = $self->form_now();
+    my scalar $in = $f->find_input($name, undef, $number);
+    if (!defined($in)) { throw "WWW::Mechanize: the form has no " . ($number > 1 ? $number . ". " : "") . "field '" . $name . "'"; }
+    if (ref($value) eq "ARRAY") {
+        if ($in->type() eq "file") { set_file($in, $value); }
+        elsif ($number > 1) { throw "WWW::Mechanize: a list of values cannot be for one numbered field"; }
+        else { $f->param($name, $value); }
+        return;
+    }
+    $in->value($value);
+}
+
+func set_fields(scalar $self, scalar ...@p) void {
+    if (scalar(@p) == 1 && ref($p[0]) eq "HASH") { my hash %h = %{$p[0]}; @p = %h; }
+    if (scalar(@p) % 2) { throw "WWW::Mechanize: set_fields needs names and values"; }
+    for (my int $i = 0; $i < scalar(@p); $i += 2) {
+        my str $n = "" . $p[$i];
+        my scalar $v = $p[$i + 1];
+        my int $number = 1;
+        if (ref($v) eq "ARRAY") {
+            my scalar $in = $self->form_now()->find_input($n);
+            if (defined($in) && ($in->type() ne "file" || ref($v->[0]) eq "ARRAY")) {
+                if (scalar(@{$v}) > 2 || ("" . ($v->[1] // 1)) !~ /\A[1-9]\d*\z/) { throw "WWW::Mechanize: set_fields: a list must be [VALUE, NUMBER]; several values are [[VALUES], 1]"; }
+                $number = int($v->[1] // 1);
+                $v = $v->[0];
+            }
+        } elsif (ref($v) eq "SCALAR") {
+            my scalar $in = $self->form_now()->find_input($n);
+            my array @l = defined($in) ? $in->possible_values() : ();
+            my str $k = "" . $$v;
+            if ($k !~ /\A\d+\z/ || $k >= scalar(@l)) { throw "WWW::Mechanize: the field '" . $n . "' has no value number " . $k; }
+            $v = $l[int($k)];
+        }
+        $self->field($n, $v, $number);
+    }
+}
+
+func select(scalar $self, str $name, scalar $value) int {
+    my scalar $f = $self->form_now();
+    my array @in = $f->find_input($name);
+    if (scalar(@in) == 0) { throw "WWW::Mechanize: the form has no field '" . $name . "'"; }
+    if ($in[0]->type() ne "option") { throw "WWW::Mechanize: the field '" . $name . "' is no select"; }
+    if (ref($value) eq "HASH") {
+        my scalar $n = $value->{"n"};
+        if (scalar(keys(%{$value})) != 1 || !defined($n)) { throw "WWW::Mechanize: select takes a value, a list, or { n => NUMBER }"; }
+        my array @all = ();
+        if (scalar(@in) == 1 && !defined($in[0]->attr("multiple"))) { @all = $in[0]->possible_values(); }
+        else { foreach my scalar $i (@in) { my array @p = $i->possible_values(); push(@all, pop(@p)); } }
+        my array @v = ();
+        foreach my scalar $k (ref($n) eq "ARRAY" ? @{$n} : ($n)) {
+            if (("" . ($k // "")) !~ /\A[1-9]\d*\z/ || $k > scalar(@all)) { throw "WWW::Mechanize: the field '" . $name . "' has no line " . ($k // "undef"); }
+            push(@v, $all[$k - 1]);
+        }
+        $value = ref($n) eq "ARRAY" || scalar(@in) > 1 ? \@v : $v[0];
+    }
+    if (ref($value) eq "ARRAY" || scalar(@in) > 1) { $f->param($name, ref($value) eq "ARRAY" ? $value : [$value]); }
+    else { $in[0]->value($value); }
+    return 1;
+}
+
+func tick(scalar $self, str $name, scalar $value = undef, scalar $on = 1) void {
+    my array @in = $self->form_now()->find_input($name, "checkbox");
+    foreach my scalar $i (@in) {
+        my array @p = $i->possible_values();
+        my scalar $v = scalar(@p) > 1 ? $p[1] : undef;
+        if (defined($value) && $value ne "" && (!defined($v) || $v ne $value)) { next; }
+        if ($on) { $i->check(); } else { $i->value(undef); }
+        return;
+    }
+    throw "WWW::Mechanize: the form has no checkbox '" . $name . "'" . (defined($value) ? " with the value '" . $value . "'" : "");
+}
+
+func untick(scalar $self, str $name, scalar $value = undef) void { $self->tick($name, $value, 0); }
+
+func set_visible(scalar $self, scalar ...@v) int {
+    my array @in = grep { $_->type() ne "hidden"; } @{$self->form_now()->{"inputs"}};
+    my int $set = 0;
+    my int $k = 0;
+    foreach my scalar $x (@v) {
+        my scalar $type = ref($x) eq "ARRAY" ? $x->[0] : undef;
+        while ($k < scalar(@in) && defined($type) && $in[$k]->type() ne $type) { $k++; }
+        if ($k >= scalar(@in)) { last; }
+        $in[$k]->value(ref($x) eq "ARRAY" ? $x->[1] : $x);
+        $k++;
+        $set++;
+    }
+    return $set;
+}
+
+func value(scalar $self, str $name, int $number = 1) scalar {
+    my scalar $in = $self->form_now()->find_input($name, undef, $number);
+    if (!defined($in)) { throw "WWW::Mechanize: the form has no " . ($number > 1 ? $number . ". " : "") . "field '" . $name . "'"; }
+    return $in->value();
+}
+
+func submit(scalar $self) scalar { return $self->request($self->form_now()->make_request()); }
+func click(scalar $self, scalar $button = undef, int $x = 1, int $y = 1) scalar { return $self->request($self->form_now()->click($button, $x, $y)); }
+
+func click_button(scalar $self, hash %o) scalar {
+    my array @by = ();
+    foreach my str $k (keys(%o)) {
+        if ($k !~ /\A(number|name|value|id|input|x|y)\z/) { throw "WWW::Mechanize: click_button has no option '" . $k . "'"; }
+        if ($k ne "x" && $k ne "y") { push(@by, $k); }
+    }
+    if (scalar(@by) != 1) { throw "WWW::Mechanize: click_button needs one of name, id, value, number and input"; }
+    my str $k = $by[0];
+    my scalar $f = $self->form_now();
+    my scalar $b = undef;
+    if ($k eq "input") { $b = $o{"input"}; }
+    else {
+        my array @l = grep { $_->can_click(); } $f->inputs();
+        if ($k eq "number") { my str $n = "" . $o{$k}; if ($n =~ /\A[1-9]\d*\z/) { $b = $l[$n - 1]; } }
+        else { foreach my scalar $i (@l) { my scalar $v = $k eq "name" ? $i->name() : ($k eq "id" ? $i->id() : $i->value()); if (defined($v) && $v eq $o{$k}) { $b = $i; last; } } }
+        if (!defined($b)) { throw "WWW::Mechanize: the form has no button with " . $k . " '" . $o{$k} . "'"; }
+    }
+    return $self->request($b->click($f, int($o{"x"} // 1), int($o{"y"} // 1)));
+}
+
+func submit_form(scalar $self, hash %o) scalar {
+    foreach my str $k (keys(%o)) { if ($k !~ /\A(form_number|form_name|form_id|fields|with_fields|button|x|y|strict_forms)\z/) { throw "WWW::Mechanize: submit_form has no option '" . $k . "'"; } }
+    foreach my str $k ("fields", "with_fields") { if (defined($o{$k}) && ref($o{$k}) ne "HASH") { throw "WWW::Mechanize: submit_form: " . $k . " must be a hash"; } }
+    my scalar $l = $self->forms();
+    my array @f = @{$l};
+    my array @what = ();
+    if (defined($o{"form_number"})) {
+        my int $n = int($o{"form_number"});
+        @f = $n >= 1 && $n <= scalar(@f) ? ($f[$n - 1]) : ();
+        push(@what, "number " . $n);
+    }
+    foreach my str $k ("name", "id") {
+        if (defined($o{"form_" . $k})) { my str $v = "" . $o{"form_" . $k}; @f = grep { defined($_->attr($k)) && $_->attr($k) eq $v; } @f; push(@what, $k . " '" . $v . "'"); }
+    }
+    if (defined($o{"with_fields"})) {
+        my array @n = sort(keys(%{$o{"with_fields"}}));
+        my array @g = ();
+        foreach my scalar $x (@f) { my int $ok = 1; foreach my str $n (@n) { if (!defined($x->find_input($n))) { $ok = 0; } } if ($ok) { push(@g, $x); } }
+        @f = @g;
+        push(@what, "the fields " . join(", ", @n));
+    }
+    if (scalar(@what)) {
+        if (scalar(@f) != 1) { throw "WWW::Mechanize: there " . (scalar(@f) ? "is more than one form" : "is no form") . " with " . join(" and ", @what); }
+        $self->{"current_form"} = $f[0];
+    }
+    my scalar $form = $self->form_now();
+    if (defined($o{"strict_forms"})) { $form->strict($o{"strict_forms"}); }
+    foreach my str $k ("with_fields", "fields") { if (defined($o{$k})) { $self->set_fields($o{$k}); } }
+    if (defined($o{"button"})) { return $self->click($o{"button"}, int($o{"x"} // 1), int($o{"y"} // 1)); }
+    return $self->submit();
+}
+
+func find_all_inputs(scalar $self, hash %c) array {
+    my scalar $f = $self->current_form();
+    foreach my str $k (keys(%c)) { if ($k !~ /\A(type|name|id|class|value)(_regex)?\z/) { throw "WWW::Mechanize: no condition '" . $k . "' for fields"; } }
+    if (!defined($f)) { return (); }
+    my array @r = ();
+    foreach my scalar $i ($f->inputs()) {
+        my int $ok = 1;
+        foreach my str $k (keys(%c)) {
+            my str $n = $k;
+            $n =~ s/_regex\z//;
+            my scalar $v = $n eq "value" ? $i->value() : $i->{$n};
+            if (!defined($v) || ($n eq $k ? $v ne $c{$k} : $v !~ $c{$k})) { $ok = 0; last; }
+        }
+        if ($ok) { push(@r, $i); }
+    }
+    return @r;
+}
+
+func find_all_submits(scalar $self, hash %c) array { my array @l = $self->find_all_inputs(%c); return grep { $_->can_click(); } @l; }
+
+# ---------------------------------------------------------------- printing
+
+func dump_headers(scalar $self, scalar $fh = undef) void { print($fh // STDOUT, defined($self->{"res"}) ? $self->{"res"}->headers_as_string() : ""); }
+func dump_text(scalar $self, scalar $fh = undef) void { say($fh // STDOUT, $self->text()); }
+func dump_links(scalar $self, scalar $fh = undef, scalar $abs = 0) void { foreach my scalar $l ($self->links()) { say($fh // STDOUT, $abs ? $l->url_abs() : $l->url()); } }
+func dump_images(scalar $self, scalar $fh = undef, scalar $abs = 0) void { foreach my scalar $l ($self->images()) { say($fh // STDOUT, "" . (($abs ? $l->url_abs() : $l->url()) // "")); } }
+func dump_forms(scalar $self, scalar $fh = undef) void { foreach my scalar $f ($self->forms()) { say($fh // STDOUT, $f->dump()); } }

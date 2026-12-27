@@ -1,0 +1,271 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Input - one field of a form
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Form;
+    my @f = WWW::Mechanize::Form->parse('<form><input type=checkbox name=news value=yes></form>', "http://localhost/");
+    my $box = $f[0]->find_input("news");
+    say(join(",", map { $_ // "off"; } $box->possible_values()));       # off,yes
+    $box->check();
+    say($box->value());                                                 # yes
+
+=head1 DESCRIPTION
+
+After Perl's HTML::Form::Input. The options of a C<select> without C<multiple>, and all radio buttons of
+one name, are one input with several possible values. With C<multiple> each option is an input that is on or off, as a
+checkbox is.
+
+=over 4
+
+=item type, name, id, class, attr(NAME)
+
+C<type> is that of the HTML tag, C<"textarea">, or C<"option"> for a C<select>.
+
+=item value, value(NEW)
+
+The value that would be sent; undef: nothing is. For a list NEW may also be the text that the reader sees; undef
+switches a checkbox off. A value that a list does not have is set all the same (scripts add some), unless the form
+is C<strict>.
+
+=item possible_values, value_names
+
+What a list can be set to and the texts for it. undef is "off".
+
+=item check
+
+Switches a checkbox on.
+
+=item disabled, readonly
+
+Read or, with an argument, set. Disabled fields are not sent.
+
+=item file, filename, content, headers
+
+For C<type=file>: the path of the file to send, the name to send with it, its bytes when there is no such file, and more
+headers as a list of names and values.
+
+=item click(FORM, X, Y)
+
+The request that a click on this button makes.
+
+=back
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize::Form>
+
+=cut
+
+package WWW::Mechanize::Input;
+
+private func fail(str $m) void { throw "WWW::Mechanize::Form: " . $m; }
+
+# $kind: text, list, submit, image, file or ignore; $a: the attributes
+func new(scalar $class, str $type, scalar $a) scalar {
+    my hash %kinds = ("radio" => "list", "checkbox" => "list", "option" => "list", "submit" => "submit", "image" => "image", "file" => "file", "button" => "ignore", "reset" => "ignore");
+    my scalar $self = bless({ "type" => $type, "kind" => $kinds{$type} // "text", "a" => $a, "name" => $a->{"name"}, "id" => $a->{"id"}, "class" => $a->{"class"},
+        "disabled" => exists($a->{"disabled"}) ? 1 : 0, "readonly" => exists($a->{"readonly"}) ? 1 : 0, "strict" => 0 }, "WWW::Mechanize::Input");
+    if ($self->{"kind"} ne "list") { $self->{"value"} = $a->{"value"}; }
+    if ($type eq "file") { $self->{"value"} = undef; }         # never what the server proposes
+    if ($type eq "checkbox") {
+        $self->{"menu"} = [{ "value" => undef, "name" => "off" }, { "value" => $a->{"value"} // "on", "name" => $a->{"label"} }];
+        $self->{"current"} = exists($a->{"checked"}) ? 1 : 0;
+    }
+    return $self;
+}
+
+func type(scalar $self) str { return $self->{"type"}; }
+func attr(scalar $self, str $k) scalar { return $self->{"a"}->{$k}; }
+func name(scalar $self, scalar ...@v) scalar { if (scalar(@v)) { $self->{"name"} = $v[0]; } return $self->{"name"}; }
+func id(scalar $self) scalar { return $self->{"id"}; }
+func class(scalar $self) scalar { return $self->{"class"}; }
+func readonly(scalar $self, scalar ...@v) int { if (scalar(@v)) { $self->{"readonly"} = $v[0] ? 1 : 0; } return $self->{"readonly"}; }
+func strict(scalar $self, scalar ...@v) int { if (scalar(@v)) { $self->{"strict"} = $v[0] ? 1 : 0; } return $self->{"strict"}; }
+
+func disabled(scalar $self, scalar ...@v) int {
+    if (scalar(@v)) {
+        $self->{"disabled"} = $v[0] ? 1 : 0;
+        foreach my scalar $m (@{$self->{"menu"} // []}) { $m->{"disabled"} = $self->{"disabled"}; }
+    }
+    if ($self->{"disabled"} || !defined($self->{"menu"})) { return $self->{"disabled"}; }
+    foreach my scalar $m (@{$self->{"menu"}}) { if (!$m->{"disabled"}) { return 0; } }
+    return 1;
+}
+
+private func current(scalar $self) scalar {
+    if (defined($self->{"other"})) { return $self->{"other"}; }
+    return defined($self->{"current"}) ? $self->{"menu"}->[$self->{"current"}]->{"value"} : undef;
+}
+
+# The place of a value in a list: first by value, then by text, then by text
+# in any case; one that is not disabled is preferred
+private func place(scalar $self, scalar $v) int {
+    my scalar $m = $self->{"menu"};
+    my int $n = scalar(@{$m});
+    for (my int $way = 0; $way < 3; $way++) {
+        my int $off = -1;
+        for (my int $i = 0; $i < $n; $i++) {
+            my scalar $x = $way == 0 ? $m->[$i]->{"value"} : $m->[$i]->{"name"};
+            my int $same = defined($x) && defined($v) ? ($way == 2 ? lc("" . $x) eq lc("" . $v) : "" . $x eq "" . $v) : ($way == 0 && !defined($x) && !defined($v));
+            if ($same) { if (!$m->[$i]->{"disabled"}) { return $i; } if ($off < 0) { $off = $i; } }
+        }
+        if ($off >= 0) { return $off; }
+        if (!defined($v)) { return -1; }
+    }
+    return -1;
+}
+
+private func set_list(scalar $self, scalar $v) void {
+    my int $i = $self->place($v);
+    my str $n = $self->{"name"} // "";
+    if ($self->{"strict"}) {
+        if ($i < 0) { fail(defined($v) ? "the field '" . $n . "' has no value '" . $v . "'" : "the field '" . $n . "' cannot be switched off"); }
+        if ($self->{"menu"}->[$i]->{"disabled"}) { fail("the value '" . ($v // "") . "' of the field '" . $n . "' is disabled"); }
+    }
+    if ($i >= 0) { $self->{"current"} = $i; $self->{"other"} = undef; return; }
+    $self->{"current"} = undef;
+    $self->{"other"} = $v;
+}
+
+func value(scalar $self, scalar ...@v) scalar {
+    my str $k = $self->{"kind"};
+    if ($k eq "ignore") { return undef; }
+    my scalar $old = $k eq "list" ? $self->current() : ($k eq "text" || $k eq "file" ? $self->{"value"} // "" : $self->{"value"});
+    if (scalar(@v)) {
+        my scalar $x = $v[0];
+        if (defined($x) && ref($x) ne "" && $k ne "file") { fail("a value must be text, not " . ref($x)); }
+        if ($k eq "list") { $self->set_list($x); return $old; }
+        if ($self->{"strict"} && $k eq "text") {
+            my str $n = $self->{"name"} // "";
+            if ($self->{"readonly"} || $self->{"type"} eq "hidden") { fail("the field '" . $n . "' cannot be changed by a user"); }
+            my scalar $max = $self->{"a"}->{"maxlength"};
+            if (defined($x) && defined($max) && $max =~ /\A\d{1,9}\z/ && length("" . $x) > $max) { fail("the field '" . $n . "' takes at most " . $max . " characters"); }
+        }
+        $self->{"value"} = $x;
+    }
+    return $old;
+}
+
+func check(scalar $self) void {
+    if (!defined($self->{"menu"}) || defined($self->{"menu"}->[0]->{"value"})) { fail("check is for checkboxes"); }
+    $self->{"current"} = 1;
+    $self->{"other"} = undef;
+}
+
+func possible_values(scalar $self) array {
+    my array @l = map { [$_->{"value"}]; } grep { !$_->{"disabled"}; } @{$self->{"menu"} // []};
+    my array @r = ();
+    foreach my scalar $p (@l) { push(@r, $p->[0]); }
+    return @r;
+}
+
+func value_names(scalar $self) array {
+    my array @r = ();
+    foreach my scalar $m (@{$self->{"menu"} // []}) { push(@r, $m->{"name"} // $m->{"value"}); }
+    return @r;
+}
+
+func selected(scalar $self, str $sel) int {
+    my str $c = substr($sel, 0, 1);
+    my scalar $have = $c eq "#" ? $self->{"id"} : ($c eq "." ? $self->{"class"} : $self->{"name"});
+    if (!defined($have)) { return 0; }
+    return $have eq ($c eq "#" || $c eq "." || $c eq "^" ? substr($sel, 1) : $sel) ? 1 : 0;
+}
+
+func file(scalar $self, scalar ...@v) scalar { $self->only_file(); return $self->value(@v); }
+func filename(scalar $self, scalar ...@v) scalar { $self->only_file(); if (scalar(@v)) { $self->{"filename"} = $v[0]; } return $self->{"filename"} // $self->{"value"}; }
+func content(scalar $self, scalar ...@v) scalar { $self->only_file(); if (scalar(@v)) { $self->{"content"} = $v[0]; } return $self->{"content"}; }
+
+func headers(scalar $self, scalar ...@v) array {
+    $self->only_file();
+    if (scalar(@v)) {
+        if (scalar(@v) % 2) { fail("headers must be names and values"); }
+        $self->{"headers"} = [@v];
+    }
+    return @{$self->{"headers"} // []};
+}
+
+private func only_file(scalar $self) void { if ($self->{"kind"} ne "file") { fail("the field '" . ($self->{"name"} // "") . "' takes no file"); } }
+
+func can_click(scalar $self) int { return $self->{"kind"} eq "submit" || $self->{"kind"} eq "image" ? 1 : 0; }
+
+func click(scalar $self, scalar $form, int $x = 1, int $y = 1) scalar {
+    if (!$self->can_click()) { fail("a field of type " . $self->{"type"} . " is no submit button"); }
+    $self->{"clicked"} = [$x, $y];
+    my scalar $r = undef;
+    try { $r = $form->make_request($self); } finally { delete $self->{"clicked"}; }
+    return $r;
+}
+
+# Names and values to send; a file is a hash
+func form_name_value(scalar $self, scalar $form) array {
+    my str $k = $self->{"kind"};
+    if ($k eq "ignore" || $self->disabled()) { return (); }
+    my scalar $n = $self->{"name"};
+    if ($k eq "submit" || $k eq "image") {
+        if (!defined($self->{"clicked"})) { return (); }
+        if ($k eq "image") {
+            my str $p = defined($n) && $n ne "" ? $n . "." : "";
+            return ($p . "x", $self->{"clicked"}->[0], $p . "y", $self->{"clicked"}->[1]);
+        }
+        if (!defined($n)) { return (); }
+        return ($n, $self->{"value"} // "");
+    }
+    if (!defined($n) || $n eq "") { return (); }
+    if ($k eq "file" && $form->multipart()) {
+        if (!defined($self->{"content"}) && ($self->{"value"} // "") eq "") { return (); }
+        return ($n, { "file" => defined($self->{"content"}) ? undef : $self->{"value"}, "content" => $self->{"content"}, "filename" => $self->filename() // "", "headers" => $self->{"headers"} // [] });
+    }
+    my scalar $v = $k eq "list" ? $self->current() : $self->{"value"} // "";
+    if (!defined($v)) { return (); }
+    return ($n, $v);
+}
+
+func dump(scalar $self) str {
+    my str $s = ($self->{"name"} // "<NONAME>") . "=" . ($self->value() // "<UNDEF>");
+    my str $t = "(" . $self->{"type"} . ($self->disabled() ? " disabled" : "") . ($self->{"readonly"} || $self->{"type"} eq "hidden" ? " readonly" : "") . ")";
+    if (!defined($self->{"menu"})) { return sprintf("%-30s %s", $s, $t); }
+    my array @m = ();
+    my int $i = 0;
+    foreach my scalar $x (@{$self->{"menu"}}) {
+        my str $o = "" . ($x->{"value"} // "<UNDEF>");
+        if (defined($x->{"name"}) && $x->{"name"} ne "" && $x->{"name"} ne $o) { $o .= "/" . $x->{"name"}; }
+        push(@m, (defined($self->{"current"}) && $self->{"current"} == $i ? "*" : "") . ($x->{"disabled"} ? "-" : "") . $o);
+        $i++;
+    }
+    return sprintf("%-30s %-10s [%s]", $s, $t, join("|", @m));
+}
+
+# The options of one select and the radio buttons of one name are put together
+func add_choice(scalar $self, scalar $value, scalar $text, int $on, int $disabled) void {
+    if (!defined($self->{"menu"})) { $self->{"menu"} = []; $self->{"current"} = undef; }
+    push(@{$self->{"menu"}}, { "value" => $value, "name" => $text, "disabled" => $disabled });
+    if ($on) { $self->{"current"} = scalar(@{$self->{"menu"}}) - 1; }
+}
+
+func finish(scalar $self) void {
+    if ($self->{"type"} ne "option" || defined($self->{"current"}) || !defined($self->{"menu"})) { return; }
+    # what a browser shows: the first one that can be chosen
+    my int $n = scalar(@{$self->{"menu"}});
+    for (my int $i = 0; $i < $n; $i++) { if (!$self->{"menu"}->[$i]->{"disabled"}) { $self->{"current"} = $i; return; } }
+    if ($n) { $self->{"current"} = 0; }
+}

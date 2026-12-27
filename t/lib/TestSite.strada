@@ -1,0 +1,63 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+# A web site for the tests, in a child process
+package TestSite;
+
+use HTTP::Server;
+use MIME::Base64;
+
+private func echo(scalar $q, scalar $s) void {
+    my str $b = "" . $q->body();
+    my str $t = "" . ($q->header("content-type") // "");
+    if ($t =~ /boundary=(\S+)/) { my str $x = "" . $1; $b =~ s/\Q${x}\E/BOUND/g; $t = "multipart BOUND"; }
+    my str $u = $q->path() . ($q->query_string() ne "" ? "?" . $q->query_string() : "");
+    $s->header("Set-Cookie", "n=1; Path=/");
+    $s->text($q->method() . " " . $u . "\nct=" . $t . "\nref=" . ($q->header("referer") // "-") . "\ncookie=" . ($q->header("cookie") // "-") . "\nx=" . ($q->header("x-a") // "-") . "\nauth=" . ($q->header("authorization") // "-") . "\n" . $b . "\n");
+}
+
+# [pid, port]
+func start() scalar {
+    my $srv = HTTP::Server->new();
+    my int $port = $srv->port();
+    core::flush(STDOUT);
+    my int $parent = core::getpid();
+    my int $pid = core::fork();
+    if ($pid != 0) { $srv->close(); return [$pid, $port]; }
+    $srv->any("/echo", func ($q, $s) { echo($q, $s); });
+    $srv->any("/pages/post", func ($q, $s) { echo($q, $s); });
+    $srv->get("/pages/:f", func ($q, $s) {
+        my str $f = "t/data/" . $q->param("f");
+        if (!core::is_file($f)) { $s->status(404)->html("<title>none</title>"); return; }
+        my str $c = core::slurp($f);
+        $c =~ s/PORT/${port}/g;
+        $s->header("Content-Type", "text/html")->body($c);
+    });
+    $srv->any("/r/:code/*to", func ($q, $s) { $s->status(int($q->param("code")))->header("Location", "/" . $q->param("to")); });
+    $srv->any("/other", func ($q, $s) { $s->redirect("http://localhost:" . $port . "/echo"); });
+    $srv->any("/loop", func ($q, $s) { $s->redirect("/loop"); });
+    $srv->any("/scheme", func ($q, $s) { $s->redirect("file:///etc/passwd"); });
+    $srv->any("/500", func ($q, $s) { $s->status(500)->html("<title>bad</title>"); });
+    $srv->any("/auth", func ($q, $s) {
+        if (($q->header("authorization") // "") eq "Basic " . MIME::Base64::encode_base64("me:p:w", "")) { $s->text("in"); }
+        else { $s->status(401)->header("WWW-Authenticate", "Basic realm=\"R 1\"")->text("no"); }
+    });
+    $srv->any("/evil", func ($q, $s) { $s->status(401)->header("WWW-Authenticate", "Basic realm=\"R 1\"")->text("" . ($q->header("authorization") // "nothing")); });
+    while (core::getppid() == $parent) { $srv->handle_once(1); }
+    core::_exit(0);
+    return undef;
+}

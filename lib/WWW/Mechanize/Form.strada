@@ -1,0 +1,439 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Form - an HTML form that can be filled in
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Form;
+
+    my $html = '<form action="/search"><input name=q><select name=n><option>10<option>20</select></form>';
+    my @forms = WWW::Mechanize::Form->parse($html, "http://localhost/index.html");
+    my $f = $forms[0];
+    $f->value("q", "x & y");
+    $f->value("n", 20);
+    my $request = $f->click();
+    say($request->method() . " " . $request->uri());     # GET http://localhost/search?q=x+%26+y&n=20
+
+=head1 DESCRIPTION
+
+After Perl's HTML::Form. C<$mech-E<gt>forms> returns these objects.
+
+=over 4
+
+=item parse(HTML, BASE [, CHARSET])
+
+A list of the forms in a page. BASE is the address of the page.
+
+=item method, action, enctype, accept_charset, attr(NAME)
+
+Read or, with one more argument, set. C<action> is a full address.
+
+=item inputs
+
+The fields, objects of WWW::Mechanize::Input.
+
+=item find_input(SELECTOR, TYPE, NUMBER)
+
+The first or NUMBERth field that fits, or undef; in list context without NUMBER all of them. SELECTOR is a name, C<"#id">
+or C<".class"> (C<"^name"> for names that begin like that), undef for any. TYPE may be left out.
+
+=item value(NAME), value(NAME, NEW)
+
+The value of the first field that fits. One that does not exist is an error.
+
+=item param, param(NAME), param(NAME, VALUES...)
+
+The names of all fields; the values of all fields of a name; or sets them, one after the other, and switches off the rest.
+
+=item push_input(TYPE, ATTRIBUTES)
+
+Adds a field: C<$f-E<gt>push_input("hidden", { name =E<gt> "token", value =E<gt> "x" })>.
+
+=item click, click(SELECTOR, X, Y)
+
+The WWW::Mechanize::Request that the first submit button, or the one that fits, makes. Without any button that
+of C<make_request>.
+
+=item make_request
+
+The request without any button.
+
+=item strict(FLAG)
+
+Refuse what a user could not do: change hidden and read-only fields, choose values that a list does not have, exceed
+C<maxlength>.
+
+=item form, dump
+
+What would be sent, as a list of names and values, and a text that shows the form.
+
+=back
+
+=head1 DIFFERENCES FROM PERL
+
+HTML::Form adds a field that does not exist; here setting it is an error. Of a C<select>, a disabled first option is not
+the default. Texts are sent in the character set of the page, as browsers do, with C<&#N;> for characters it
+does not have; Perl sends UTF-8. Line ends are sent as CR LF. The attributes C<form>, C<formaction>, C<formmethod> and C<formenctype> work.
+
+=head1 LIMITS
+
+Fields in a disabled C<fieldset> are sent. No C<keygen>. A form with C<enctype="text/plain"> is an error.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>
+
+=cut
+
+package WWW::Mechanize::Form;
+
+use Encode;
+use URI;
+use WWW::Mechanize::Page;
+use WWW::Mechanize::Input;
+use WWW::Mechanize::Request;
+
+private func fail(str $m) void { throw "WWW::Mechanize::Form: " . $m; }
+
+func new(scalar $class, scalar $method, str $action, scalar $enctype = undef, scalar $attrs = undef, str $charset = "UTF-8") scalar {
+    return bless({ "method" => uc("" . ($method // "GET")), "action" => $action, "enctype" => lc("" . ($enctype // "application/x-www-form-urlencoded")), "a" => $attrs // {}, "inputs" => [], "charset" => $charset, "strict" => 0 }, "WWW::Mechanize::Form");
+}
+
+# Reads one field; returns the place after it
+private func read_field(scalar $t, int $i, scalar $form, scalar $label) int {
+    my scalar $x = $t->[$i];
+    my str $tag = $x->[1];
+    my hash %a = %{$x->[2]};
+    if ($tag eq "input" || $tag eq "button") {
+        my str $type = lc(trim("" . ($a{"type"} // "")));
+        if ($type eq "") { $type = $tag eq "input" ? "text" : "submit"; }
+        $a{"label"} = $label;
+        if (!defined($label) && $tag eq "input" && $i + 1 < scalar(@{$t}) && $t->[$i + 1]->[0] eq "T") { $a{"label"} = WWW::Mechanize::Page::trimmed($t->[$i + 1]->[1]); }
+        $form->push_input($type, \%a);
+        return $i + 1;
+    }
+    if ($tag eq "textarea") {
+        my str $s = WWW::Mechanize::Page::text_until($t, $i + 1, "textarea");
+        $s =~ s/\A\r?\n//;
+        $a{"value"} = $s;
+        $form->push_input("textarea", \%a);
+        return $i + 1;
+    }
+    # select
+    my int $n = scalar(@{$t});
+    my int $multiple = exists($a{"multiple"}) ? 1 : 0;
+    my scalar $in = undef;
+    my int $off = 0;
+    delete $a{"value"};
+    if (!$multiple) { $in = WWW::Mechanize::Input->new("option", \%a); $form->add($in); }
+    $i++;
+    while ($i < $n) {
+        $x = $t->[$i];
+        if ($x->[0] eq "T") { $i++; next; }
+        my str $k = $x->[1];
+        if ($x->[0] eq "E" && $k eq "select") { $i++; last; }
+        if ($k eq "form" || ($x->[0] eq "S" && ($k eq "input" || $k eq "textarea" || $k eq "select" || $k eq "button"))) { last; }
+        if ($k eq "optgroup") { $off = $x->[0] eq "S" && exists($x->[2]->{"disabled"}) ? 1 : 0; }
+        if ($k ne "option" || $x->[0] eq "E") { $i++; next; }
+        my str $text = "";
+        $i++;
+        while ($i < $n && ($t->[$i]->[0] eq "T" || $t->[$i]->[1] !~ /\A(option|optgroup|select|form|input|textarea|button)\z/)) {
+            if ($t->[$i]->[0] eq "T") { $text .= $t->[$i]->[1]; }
+            $i++;
+        }
+        $text = WWW::Mechanize::Page::trimmed($text);
+        my scalar $o = $x->[2];
+        my int $dis = $off || exists($o->{"disabled"}) ? 1 : 0;
+        my int $on = exists($o->{"selected"}) ? 1 : 0;
+        if ($multiple) {
+            my hash %b = %a;
+            my scalar $one = WWW::Mechanize::Input->new("option", \%b);
+            $one->add_choice(undef, "off", !$on, $dis);
+            $one->add_choice($o->{"value"} // $text, $text, $on, $dis);
+            $form->add($one);
+        } else { $in->add_choice($o->{"value"} // $text, $text, $on, $dis); }
+    }
+    return $i;
+}
+
+func parse(scalar $class, str $html, str $base, scalar $charset = undef) array {
+    return from_tokens(WWW::Mechanize::Page::tokens($html), $base, $charset);
+}
+
+func from_tokens(scalar $t, str $base, scalar $charset = undef) array {
+    my array @forms = ();
+    my hash %byid = ();
+    my int $n = scalar(@{$t});
+    # texts of labels that name their field
+    my hash %labels = ();
+    for (my int $i = 0; $i < $n; $i++) {
+        if ($t->[$i]->[0] ne "S") { next; }
+        if ($t->[$i]->[1] eq "label" && exists($t->[$i]->[2]->{"for"})) { $labels{$t->[$i]->[2]->{"for"}} = WWW::Mechanize::Page::trimmed(WWW::Mechanize::Page::text_until($t, $i + 1, "label")); }
+        if ($t->[$i]->[1] eq "form") {
+            my hash %a = %{$t->[$i]->[2]};
+            my scalar $f = WWW::Mechanize::Form->new($a{"method"} // "GET", $base eq "" ? trim("" . ($a{"action"} // "")) : URI->new_abs(trim("" . ($a{"action"} // "")), $base)->as_string(), $a{"enctype"}, \%a, $charset // "UTF-8");
+            $f->{"base"} = $base;
+            if (($a{"action"} // "") eq "") { $f->{"action"} = $base; }
+            push(@forms, $f);
+            $t->[$i]->[3] = $f;
+            if (exists($a{"id"}) && !exists($byid{$a{"id"}})) { $byid{$a{"id"}} = $f; }
+        }
+    }
+    my scalar $now = undef;
+    my scalar $label = undef;
+    my int $i = 0;
+    while ($i < $n) {
+        my scalar $x = $t->[$i];
+        if ($x->[0] eq "T") { $i++; next; }
+        my str $k = $x->[1];
+        if ($k eq "form") { $now = $x->[0] eq "S" ? $x->[3] : undef; $label = undef; }
+        if ($k eq "label") { $label = $x->[0] eq "S" ? WWW::Mechanize::Page::trimmed(WWW::Mechanize::Page::text_until($t, $i + 1, "label")) : undef; }
+        if ($x->[0] eq "S" && ($k eq "input" || $k eq "textarea" || $k eq "select" || $k eq "button")) {
+            my scalar $f = exists($x->[2]->{"form"}) ? $byid{$x->[2]->{"form"}} : $now;
+            my scalar $id = $x->[2]->{"id"};
+            if (defined($f)) { $i = read_field($t, $i, $f, defined($id) && exists($labels{$id}) ? $labels{$id} : $label); }
+            else { $i++; }
+            next;
+        }
+        $i++;
+    }
+    foreach my scalar $f (@forms) { foreach my scalar $in (@{$f->{"inputs"}}) { $in->finish(); } }
+    foreach my scalar $x (@{$t}) { if (scalar(@{$x}) == 4) { pop(@{$x}); } }
+    return @forms;
+}
+
+func add(scalar $self, scalar $in) scalar { $in->strict($self->{"strict"}); push(@{$self->{"inputs"}}, $in); return $in; }
+
+func push_input(scalar $self, str $type, scalar $attrs) scalar {
+    my hash %a = %{$attrs};
+    $type = lc($type);
+    if ($type eq "radio") {
+        my scalar $in = undef;
+        foreach my scalar $x (@{$self->{"inputs"}}) { if ($x->type() eq "radio" && ($x->name() // "") eq ($a{"name"} // "")) { $in = $x; last; } }
+        if (!defined($in)) {
+            my hash %b = %a;
+            delete $b{"disabled"};
+            $in = $self->add(WWW::Mechanize::Input->new("radio", \%b));
+        }
+        $in->add_choice($a{"value"} // "on", $a{"label"}, exists($a{"checked"}) ? 1 : 0, exists($a{"disabled"}) ? 1 : 0);
+        return $in;
+    }
+    return $self->add(WWW::Mechanize::Input->new($type, \%a));
+}
+
+func method(scalar $self, scalar ...@v) str { if (scalar(@v)) { $self->{"method"} = uc("" . $v[0]); } return $self->{"method"}; }
+func action(scalar $self, scalar ...@v) str { if (scalar(@v)) { $self->{"action"} = "" . $v[0]; } return $self->{"action"}; }
+func enctype(scalar $self, scalar ...@v) str { if (scalar(@v)) { $self->{"enctype"} = lc("" . $v[0]); } return $self->{"enctype"}; }
+func accept_charset(scalar $self, scalar ...@v) scalar { if (scalar(@v)) { $self->{"a"}->{"accept-charset"} = $v[0]; } return $self->{"a"}->{"accept-charset"}; }
+func attr(scalar $self, str $k, scalar ...@v) scalar { if (scalar(@v)) { $self->{"a"}->{$k} = $v[0]; } return $self->{"a"}->{$k}; }
+func inputs(scalar $self) array { return @{$self->{"inputs"}}; }
+
+func strict(scalar $self, scalar ...@v) int {
+    if (scalar(@v)) {
+        $self->{"strict"} = $v[0] ? 1 : 0;
+        foreach my scalar $i (@{$self->{"inputs"}}) { $i->strict($self->{"strict"}); }
+    }
+    return $self->{"strict"};
+}
+
+func find_input(scalar $self, scalar $selector = undef, scalar $type = undef, scalar $number = undef) dynamic {
+    if (defined($number) && ("" . $number) !~ /\A[1-9]\d*\z/) { fail("find_input: the number must be 1 or more"); }
+    my array @r = ();
+    foreach my scalar $i (@{$self->{"inputs"}}) {
+        if ((defined($selector) && !$i->selected("" . $selector)) || (defined($type) && $i->type() ne $type)) { next; }
+        push(@r, $i);
+        if (!core::wantarray() && scalar(@r) == ($number // 1)) { return $i; }
+    }
+    if (core::wantarray()) { return defined($number) ? ($number <= scalar(@r) ? ($r[$number - 1]) : ()) : @r; }
+    return undef;
+}
+
+private func need(scalar $self, str $name) scalar {
+    my scalar $i = $self->find_input($name);
+    if (!defined($i)) { fail("the form has no field '" . $name . "'"); }
+    return $i;
+}
+
+func value(scalar $self, str $name, scalar ...@v) scalar {
+    my scalar $i = $self->need($name);
+    return $i->value(@v);
+}
+
+func param(scalar $self, scalar ...@v) dynamic {
+    if (scalar(@v) == 0) {
+        my array @n = ();
+        my hash %seen = ();
+        foreach my scalar $i (@{$self->{"inputs"}}) {
+            my scalar $n = $i->name();
+            if (defined($n) && !exists($seen{$n})) { $seen{$n} = 1; push(@n, $n); }
+        }
+        return @n;
+    }
+    my str $name = "" . shift(@v);
+    my array @in = grep { defined($_->name()) && $_->name() eq $name; } @{$self->{"inputs"}};
+    if (scalar(@v) == 0) {
+        my array @r = ();
+        foreach my scalar $i (@in) { my scalar $x = $i->value(); if (defined($x)) { push(@r, $x); } }
+        if (core::wantarray()) { return @r; }
+        return $r[0];
+    }
+    if (scalar(@in) == 0) { fail("the form has no field '" . $name . "'"); }
+    if (scalar(@v) == 1 && ref($v[0]) eq "ARRAY") { my array @l = @{$v[0]}; @v = @l; }
+    foreach my scalar $x (@v) {
+        my int $done = 0;
+        # a list that has the value comes before one that does not
+        for (my int $way = 0; $way < 2 && !$done; $way++) {
+            for (my int $i = 0; $i < scalar(@in) && !$done; $i++) {
+                my int $list = $in[$i]->type() =~ /\A(radio|checkbox|option)\z/ ? 1 : 0;
+                if ($way == 0 && $list && !offers($in[$i], $x)) { next; }
+                if ($way == 1 && ($list && $self->{"strict"})) { next; }
+                $in[$i]->value($x);
+                splice(@in, $i, 1);
+                $done = 1;
+            }
+        }
+        if (!$done) { fail("the field '" . $name . "' has no value '" . ($x // "") . "'" . (scalar(@in) ? "" : " left")); }
+    }
+    my int $s = $self->{"strict"};
+    foreach my scalar $i (@in) { if ($i->type() ne "radio" && !($s && $i->type() !~ /checkbox|option/)) { $i->value(undef); } }
+    return undef;
+}
+
+private func offers(scalar $in, scalar $x) int {
+    my array @p = ($in->possible_values(), $in->value_names());
+    foreach my scalar $p (@p) { if (defined($p) ? defined($x) && $p eq $x : !defined($x)) { return 1; } }
+    return 0;
+}
+
+func multipart(scalar $self) int { return $self->{"method"} eq "POST" && $self->{"enctype"} eq "multipart/form-data" ? 1 : 0; }
+
+func form(scalar $self) array {
+    my array @r = ();
+    foreach my scalar $i (@{$self->{"inputs"}}) { my array @p = $i->form_name_value($self); push(@r, @p); }
+    return @r;
+}
+
+func click(scalar $self, scalar $selector = undef, int $x = 1, int $y = 1) scalar {
+    foreach my scalar $i (@{$self->{"inputs"}}) {
+        if ($i->can_click() && !$i->disabled() && (!defined($selector) || $i->selected("" . $selector))) { return $i->click($self, $x, $y); }
+    }
+    if (defined($selector)) { fail("the form has no button '" . $selector . "'"); }
+    return $self->make_request();
+}
+
+private func charset_of(scalar $self) str {
+    foreach my str $c (split(/[\s,]+/, "" . ($self->{"a"}->{"accept-charset"} // "")), $self->{"charset"}) {
+        if ($c ne "" && defined(Encode::find_encoding($c)) && $c !~ /\Autf-?(16|32)/i) { return lc($c) eq "iso-8859-1" ? "cp1252" : $c; }
+    }
+    return "UTF-8";
+}
+
+# As bytes; what the character set does not have becomes &#N;
+private func bytes_of(str $cs, scalar $v) str {
+    my str $s = "" . $v;
+    if ($s !~ /[^\x00-\x7F]/) { return $s; }
+    try { return Encode::encode($cs, $s, Encode::FB_CROAK()); }
+    catch ($e) {
+        my str $r = "";
+        for (my int $i = 0; $i < length($s); $i++) {
+            my str $c = substr($s, $i, 1);
+            my scalar $b = undef;
+            try { $b = Encode::encode($cs, $c, Encode::FB_CROAK()); } catch ($e2) { $b = "&#" . ord($c) . ";"; }
+            $r .= $b;
+        }
+        return $r;
+    }
+}
+
+func urlencode(str $s) str {
+    $s =~ s/([^A-Za-z0-9*._ -])/sprintf("%%%02X", core::ord_byte($1))/ge;
+    $s =~ s/ /+/g;
+    return $s;
+}
+
+private func crlf(scalar $v) str { my str $s = "" . $v; $s =~ s/\r\n|\r|\n/\r\n/g; return $s; }
+private func quoted(str $s) str { $s =~ s/\r/%0D/g; $s =~ s/\n/%0A/g; $s =~ s/"/%22/g; return $s; }
+
+func make_request(scalar $self, scalar $button = undef) scalar {
+    my str $method = $self->{"method"};
+    my str $action = $self->{"action"};
+    my str $enc = $self->{"enctype"};
+    if (defined($button)) {
+        if (defined($button->attr("formmethod"))) { $method = uc("" . $button->attr("formmethod")); }
+        if (defined($button->attr("formaction"))) { $action = URI->new_abs(trim("" . $button->attr("formaction")), $self->{"base"} // $action)->as_string(); }
+        if (defined($button->attr("formenctype"))) { $enc = lc("" . $button->attr("formenctype")); }
+    }
+    if ($method ne "POST") { $method = "GET"; }                    # as browsers do with any other word
+    if ($method eq "POST" && $enc eq "text/plain") { fail("forms with enctype text/plain are not supported"); }
+    my scalar $save = [$self->{"method"}, $self->{"enctype"}];
+    $self->{"method"} = $method;
+    $self->{"enctype"} = $enc;
+    my array @p = $self->form();
+    ($self->{"method"}, $self->{"enctype"}) = @{$save};
+    my str $cs = $self->charset_of();
+    if ($method eq "GET" || $enc ne "multipart/form-data") {
+        my array @q = ();
+        for (my int $i = 0; $i < scalar(@p); $i += 2) {
+            my scalar $v = $p[$i + 1];
+            push(@q, urlencode(bytes_of($cs, crlf($p[$i]))) . "=" . urlencode(bytes_of($cs, crlf($v))));
+        }
+        my str $q = join("&", @q);
+        if ($method eq "GET") {
+            $action =~ s/[?#].*//s;
+            return WWW::Mechanize::Request->new("GET", $action . "?" . $q);
+        }
+        return WWW::Mechanize::Request->new("POST", $action, { "Content-Type" => "application/x-www-form-urlencoded" }, $q);
+    }
+    my array @parts = ();
+    for (my int $i = 0; $i < scalar(@p); $i += 2) {
+        my str $h = "Content-Disposition: form-data; name=\"" . quoted(bytes_of($cs, $p[$i])) . "\"";
+        my scalar $v = $p[$i + 1];
+        if (ref($v) ne "HASH") { push(@parts, $h . "\r\n\r\n" . bytes_of($cs, crlf($v))); next; }
+        my str $data = "" . ($v->{"content"} // "");
+        my str $name = "" . $v->{"filename"};
+        if (defined($v->{"file"})) {
+            if (!core::is_file("" . $v->{"file"})) { fail("cannot read the file " . $v->{"file"}); }
+            my scalar $d = core::slurp("" . $v->{"file"});
+            if (!defined($d)) { fail("cannot read the file " . $v->{"file"}); }
+            $data = $d;
+        } elsif (length($data) != core::byte_length($data)) { fail("the content for the field '" . $p[$i] . "' must be bytes"); }
+        $name =~ s/.*[\/\\]//s;
+        $h .= "; filename=\"" . quoted(bytes_of($cs, $name)) . "\"";
+        my str $type = "Content-Type: application/octet-stream";
+        for (my int $k = 0; $k + 1 < scalar(@{$v->{"headers"}}); $k += 2) {
+            my str $line = $v->{"headers"}->[$k] . ": " . $v->{"headers"}->[$k + 1];
+            if ($line =~ /[\r\n]/) { fail("a header holds a line end"); }
+            if (lc("" . $v->{"headers"}->[$k]) eq "content-type") { $type = $line; } else { $h .= "\r\n" . $line; }
+        }
+        push(@parts, $h . "\r\n" . $type . "\r\n\r\n" . $data);
+    }
+    my str $b = "----strada" . unpack_hex(core::random_bytes(16));
+    my str $body = join("", map { "--" . $b . "\r\n" . $_ . "\r\n"; } @parts) . "--" . $b . "--\r\n";
+    return WWW::Mechanize::Request->new("POST", $action, { "Content-Type" => "multipart/form-data; boundary=" . $b }, $body);
+}
+
+private func unpack_hex(str $s) str { my array @l = core::unpack("H*", $s); return "" . $l[0]; }
+
+func dump(scalar $self) str {
+    my str $s = $self->{"method"} . " " . $self->{"action"} . ($self->{"enctype"} ne "application/x-www-form-urlencoded" ? " (" . $self->{"enctype"} . ")" : "")
+        . (exists($self->{"a"}->{"name"}) ? " [" . $self->{"a"}->{"name"} . "]" : "") . "\n";
+    foreach my scalar $i (@{$self->{"inputs"}}) { $s .= "  " . $i->dump() . "\n"; }
+    return $s;
+}

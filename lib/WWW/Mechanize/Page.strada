@@ -1,0 +1,136 @@
+/*
+ This file is part of www-mechanize, a package for the Strada Language.
+ Copyright (c) 2026 Michael J. Flickinger
+
+ This program is free software: you can redistribute it and/or modify
+ it under the terms of the GNU General Public License as published by
+ the Free Software Foundation, version 2.
+
+ This program is distributed in the hope that it will be useful, but
+ WITHOUT ANY WARRANTY; without even the implied warranty of
+ MERCHANTABILITY or FITNESS FOR A PARTICULAR PURPOSE. See the GNU
+ General Public License for more details.
+
+ You should have received a copy of the GNU General Public License
+ along with this program. If not, see <http://www.gnu.org/licenses/>.
+*/
+
+=head1 NAME
+
+WWW::Mechanize::Page - HTML text cut into tags and texts
+
+=head1 SYNOPSIS
+
+    use WWW::Mechanize::Page;
+    foreach my $t (@{WWW::Mechanize::Page::tokens("<p>One <b>word</b>")}) {
+        say($t->[0] . " " . $t->[1]);        # S p, T One, S b, T word, E b
+    }
+
+=head1 DESCRIPTION
+
+For WWW::Mechanize. Real pages open and close their tags in any order, so links and forms are
+looked for in the plain sequence of tags, not in a tree. C<tokens> returns a list of
+C<["S", tag, attributes]>, C<["E", tag]> and C<["T", text]>. Comments are left out, character
+references decoded.
+
+=head1 SEE ALSO
+
+L<WWW::Mechanize>, L<HTML>
+
+=cut
+
+package WWW::Mechanize::Page;
+
+use HTML;
+
+private func attributes(str $s) scalar {
+    my hash %a = ();
+    while ($s =~ /([^\s=\/>"'][^\s=\/>]*)(?:\s*=\s*(?:"([^"]*)"|'([^']*)'|([^\s"'>][^\s>]*)))?/g) {
+        my str $k = lc("" . $1);
+        my str $v = defined($2) ? "" . $2 : (defined($3) ? "" . $3 : "" . ($4 // ""));
+        if (!exists($a{$k})) { $a{$k} = index($v, "&") >= 0 ? HTML::unescape($v) : $v; }
+    }
+    return \%a;
+}
+
+private func add_text(scalar $out, str $s) void {
+    if ($s eq "") { return; }
+    if (index($s, "&") >= 0) { $s = HTML::unescape($s); }
+    my int $n = scalar(@{$out});
+    if ($n > 0 && $out->[$n - 1]->[0] eq "T") { $out->[$n - 1]->[1] .= $s; }
+    else { push(@{$out}, ["T", $s]); }
+}
+
+func tokens(str $html) scalar {
+    my array @out = ();
+    my array @c = split("<", $html, -1);
+    my int $n = scalar(@c);
+    if ($n > 0) { add_text(\@out, $c[0]); }
+    my str $raw = "";                              # inside script, style, textarea or title
+    for (my int $i = 1; $i < $n; $i++) {
+        my str $s = $c[$i];
+        if ($raw ne "") {
+            if (lc(substr($s, 0, length($raw) + 1)) ne "/" . $raw || substr($s, length($raw) + 1, 1) =~ /\A[\w-]/) {
+                if ($raw eq "textarea" || $raw eq "title") { add_text(\@out, "<" . $s); }
+                next;
+            }
+            $raw = "";
+        }
+        if (substr($s, 0, 3) eq "!--") {
+            my int $p = index($s, "-->");
+            while ($p < 0 && $i + 1 < $n) { $i++; $s = $c[$i]; $p = index($s, "-->"); }
+            if ($p >= 0) { add_text(\@out, substr($s, $p + 3)); }
+            next;
+        }
+        if ($s =~ /\A[!?]/) {
+            my int $p = index($s, ">");
+            if ($p >= 0) { add_text(\@out, substr($s, $p + 1)); }
+            next;
+        }
+        if ($s !~ /\A\/?[A-Za-z]/) { add_text(\@out, "<" . $s); next; }
+        # a "<" may stand in a quoted value
+        my int $ok = 0;
+        my str $t = $s;
+        for (my int $k = 0; $k < 20 && $i + $k < $n; $k++) {
+            if ($k > 0) { $t .= "<" . $c[$i + $k]; }
+            if ($t =~ /\A(\/?)([A-Za-z][^\s\/>]*)((?:[^>"']++|"[^"]*"|'[^']*')*+)>(.*)\z/s) { $ok = 1; $i += $k; last; }
+            if ($k == 0 && $t !~ /=\s*["']/) { last; }
+        }
+        if (!$ok && $s !~ /\A(\/?)([A-Za-z][^\s\/>]*)([^>]*)(?:>(.*))?\z/s) { next; }
+        my int $end = "" . $1 eq "/" ? 1 : 0;
+        my str $tag = lc("" . $2);
+        my str $rest = "" . $3;
+        my str $after = "" . ($4 // "");
+        if ($end) { push(@out, ["E", $tag]); }
+        else {
+            push(@out, ["S", $tag, attributes($rest)]);
+            if ($tag eq "script" || $tag eq "style" || $tag eq "textarea" || $tag eq "title") {
+                $raw = $tag;
+                if ($tag eq "script") { next; }
+                if ($tag eq "style") { if ($after ne "") { push(@out, ["T", $after]); } next; }
+            }
+        }
+        add_text(\@out, $after);
+    }
+    return \@out;
+}
+
+# The text from token $i up to an end tag, or a new start of the same tag;
+# a picture counts as its alt text, or "[IMG]"
+func text_until(scalar $tokens, int $i, str $tag) str {
+    my str $s = "";
+    for (my int $k = $i; $k < scalar(@{$tokens}); $k++) {
+        my scalar $t = $tokens->[$k];
+        if ($t->[0] eq "T") { $s .= $t->[1]; }
+        elsif ($t->[1] eq $tag) { last; }
+        elsif ($t->[0] eq "S" && $t->[1] eq "img") { $s .= $t->[2]->{"alt"} // "[IMG]"; }
+    }
+    return $s;
+}
+
+func trimmed(str $s) str {
+    $s =~ s/[\s\x{A0}]+/ /g;
+    $s =~ s/\A //;
+    $s =~ s/ \z//;
+    return $s;
+}
